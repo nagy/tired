@@ -252,6 +252,71 @@ default `tired-file-handlers' names a void section handler.
     (should (equal (tired-test--names)
                    '("sub" "beta.txt" "link" "alpha.txt" ".hidden")))))
 
+(ert-deftest tired--sort-rows-keeps-the-row-rule ()
+  "The key string orders one level as the documented rule does.
+Every combination of `tired-group-directories', `tired--sort-flip'
+and `tired--sort-key' orders the same level the same way, so the
+rank string changes the speed of the sort and never the order that
+the listing shows.  The level carries repeated values, a nil value
+and both directories and files."
+  (let ((state 7))
+    (cl-labels ((next ()
+                  (setq state (% (+ (* state 1103515245) 12345)
+                                 2147483648)))
+                (rule (a b)
+                  ;; The order that the listing states, written out.
+                  (let ((a-dir (and tired-group-directories
+                                    (tired-entry-dirp
+                                     (tired-sort-row-entry a))))
+                        (b-dir (and tired-group-directories
+                                    (tired-entry-dirp
+                                     (tired-sort-row-entry b)))))
+                    (cond
+                     ((and a-dir (not b-dir)) t)
+                     ((and b-dir (not a-dir)) nil)
+                     (t (let ((left (tired-sort-row-value a))
+                              (right (tired-sort-row-value b)))
+                          (cond
+                           ((and (null left) (null right))
+                            (string< (tired-sort-row-name a)
+                                     (tired-sort-row-name b)))
+                           ((null left) nil)
+                           ((null right) t)
+                           ((if (numberp left) (< left right)
+                              (string< left right))
+                            (not tired--sort-flip))
+                           ((if (numberp left) (< right left)
+                              (string< right left))
+                            tired--sort-flip)
+                           (t (string< (tired-sort-row-name a)
+                                       (tired-sort-row-name b))))))))))
+      (dolist (group '(nil t))
+        (dolist (flip '(nil t))
+          (dolist (key '(name size modified elements mode))
+            (let* ((tired-group-directories group)
+                   (tired--sort-flip flip)
+                   (tired--sort-key key)
+                   (values (pcase key
+                             ('name '("" "org" "txt"))
+                             ('modified '(nil 1.5 2.5 1000.25))
+                             (_ '(nil 0 3 1024))))
+                   (rows nil))
+              (dotimes (index 40)
+                (let ((name (format "n%02d" index)))
+                  (push (tired--sort-row-create
+                         :entry (tired--entry-create
+                                 :name name
+                                 :path name
+                                 :dirp (zerop (% (next) 3)))
+                         :display nil
+                         :value (nth (% (next) (length values)) values)
+                         :name name)
+                        rows)))
+              (should (equal (mapcar #'tired-sort-row-name
+                                     (tired--sort-rows (copy-sequence rows)))
+                             (mapcar #'tired-sort-row-name
+                                     (sort (copy-sequence rows) #'rule)))))))))))
+
 (ert-deftest tired-sort-walks-the-sort-states ()
   "`tired-sort' walks `tired-sort-states' and wraps around."
   (tired-test--with-fixture

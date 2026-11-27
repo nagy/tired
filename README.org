@@ -1612,7 +1612,8 @@ absent, and the Nix check supplies =zstd=.
   and that predicate sees two rows and no depth, so it cannot keep the
   tree either.  `tired--sorted-directory-rows' decorates one list per
   level with the sort value and the name, so one redraw parses each
-  extension once.  `tired--lessp' compares the decorations.
+  extension once.  `tired--sort-rows' builds one key string per row and
+  sorts with `string<', so no Lisp predicate runs per comparison.
   Directories stay first in both sort directions while
   `tired-group-directories' holds.  The name sort compares the file
   extension first and the whole name second, so files of one kind

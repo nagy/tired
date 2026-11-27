@@ -9,11 +9,13 @@ also reads a sorted level before any print exists, in the collapse
 walk of `tired--display-rows`.
 
 The package therefore decorates each row of one directory with its
-sort value and sorts the `tired-sort-row` structs in `tired--lessp`.
-The tree walk then reads the sorted level.  Directories stay first in
-both sort directions while `tired-group-directories` holds, the name
-breaks a tie, and one redraw parses each extension once.  See
-`0014-sort-on-the-value-the-row-prints.md` for the sort value itself.
+sort value and sorts the `tired-sort-row` structs.  The tree walk then
+reads the sorted level.  Directories stay first in both sort
+directions while `tired-group-directories` holds, the name breaks a
+tie, and one redraw parses each extension once.  See
+`0014-sort-on-the-value-the-row-prints.md` for the sort value itself,
+and `0040-sort-a-level-through-one-key-string.md` for the comparison,
+which a key string and `string<` now carry.
 
 Rejected alternative: the `SORT` slot of `tabulated-list-format` takes
 a predicate, so a column can compare a number and the built-in header

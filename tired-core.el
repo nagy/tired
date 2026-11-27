@@ -47,10 +47,14 @@
 ;;   of that package reads a flat list at print time and a column
 ;;   predicate cannot keep the tree.  `tired--sort-row' decorates one
 ;;   entry with the value that the column prints, so one redraw parses
-;;   each extension once, and `tired--lessp' compares the decorations.
-;;   A sort key must read the value that the row prints, or the column
-;;   reads out of order.  See `docs/adr/0002-sort-in-elisp.md' and
-;;   `docs/adr/0014-sort-on-the-value-the-row-prints.md'.
+;;   each extension once.  `tired--sort-rows' then ranks those values and
+;;   gives every row one key string, because a Lisp predicate per
+;;   comparison costs more than a whole print of a large listing, and
+;;   `string<' and `sort' compare inside C.  A sort key must read the
+;;   value that the row prints, or the column reads out of order.  See
+;;   `docs/adr/0002-sort-in-elisp.md',
+;;   `docs/adr/0014-sort-on-the-value-the-row-prints.md' and
+;;   `docs/adr/0040-sort-a-level-through-one-key-string.md'.
 ;; - `tired--display-rows' walks depth first and returns (ROW . DEPTH)
 ;;   conses.  A `file-truename' set stops a symlink cycle, and
 ;;   `tired--directory-entry-p' decides whether a row takes children,
@@ -264,10 +268,11 @@
 ;;   back to one read of the displayed rows, and `tired--prune-selection'
 ;;   reads that table once for the whole list.  Drop a chain result when
 ;;   its directory leaves the tree, or the watch outlives the row.
-;; - A nil sort value lists last in both directions, and `tired--lessp'
-;;   breaks a two-nil tie by name, or the rows would keep the hash order.
-;;   The Elements header label with its arrow is ten characters wide, so
-;;   the column and its share of `tired--fixed-column-width' are ten.
+;; - A nil sort value lists last in both directions, and
+;;   `tired--sort-key' breaks a two-nil tie by name, or the rows would
+;;   keep the hash order.  The Elements header label with its arrow is
+;;   ten characters wide, so the column and its share of
+;;   `tired--fixed-column-width' are ten.
 ;; - A nil `tired-directory-size-walk' stops the walk at
 ;;   `tired--size-queue' and `tired--size-enqueue', so no idle pass
 ;;   reads a directory.  `tired--size-skip-p' stays out of it, because
@@ -1431,35 +1436,99 @@ that the row prints."
      :value (tired--sort-value subject)
      :name (tired-entry-name subject))))
 
-(defun tired--lessp (a b)
-  "Return non-nil when sort row A lists before sort row B.
+(defun tired--sort-value-lessp (a b)
+  "Return non-nil when sort value A lists before sort value B.
+Numbers compare with `<' and strings with `string<', so the rank of a
+level follows the value that its rows print.  A number lists before
+a string, so a level that yields both kinds still keeps a total
+order and no sort signals."
+  (declare (pure t) (side-effect-free t))
+  (cond
+   ((and (numberp a) (numberp b)) (< a b))
+   ((and (stringp a) (stringp b)) (string< a b))
+   ((numberp a) t)
+   (t nil)))
+
+(defun tired--sort-sorted-values (values)
+  "Return the distinct sort VALUES of one level in ascending order.
+`sort' compares with `value<', which orders numbers and strings
+inside C, so a level of several thousand distinct sizes or times
+costs one C comparison per comparison.  A level that mixes a number
+with a string is the one case that `value<' refuses, and
+`tired--sort-value-lessp' keeps a total order there."
+  (let ((numbers t)
+        (strings t))
+    (dolist (value values)
+      (unless (numberp value) (setq numbers nil))
+      (unless (stringp value) (setq strings nil)))
+    (if (or numbers strings)
+        (sort values)
+      (sort values #'tired--sort-value-lessp))))
+
+(defun tired--sort-ranks (rows)
+  "Return (WIDTH . RANKS) for the sort values of ROWS.
+RANKS maps each value that a row of ROWS carries to its position in
+the ascending order of those values, and WIDTH holds the number of
+digits that the greatest position needs.  A nil value takes no rank,
+because such a row lists last.  `tired--sort-flip' counts the ranks
+down from the greatest value, so one ascending string sort lists
+the greatest value first and keeps the name tie-break ascending.
+The rank pass sorts the distinct values once, and it costs the same
+n log n comparisons that the row sort costs, so
+`tired--sort-sorted-values' keeps it inside C: a level whose
+modification times are all distinct would otherwise pay a Lisp
+predicate per comparison twice over."
+  (let* ((values (delete-dups (delq nil (mapcar #'tired-sort-row-value rows))))
+         (sorted (tired--sort-sorted-values values))
+         (top (1- (length sorted)))
+         (ranks (make-hash-table :test #'equal))
+         (index 0))
+    (dolist (value sorted)
+      (puthash value (if tired--sort-flip (- top index) index) ranks)
+      (setq index (1+ index)))
+    (cons (length (number-to-string top)) ranks)))
+
+(defun tired--sort-key (row format absent ranks)
+  "Return the key string that orders ROW among its own level.
+FORMAT prints a rank into the field that FORMAT widens, ABSENT fills
+that field for a row without a value, and RANKS holds the rank of
+every sort value.  With `tired-group-directories' set, a directory
+leads with 0 and a file follows with 1.  A row without a value takes
+a 1 in the field that follows, so it lists after every row that has
+one, in both directions.  The name closes the key, so a tie keeps
+the name order."
+  (let ((value (tired-sort-row-value row)))
+    (concat (if tired-group-directories
+                (if (tired-entry-dirp (tired-sort-row-entry row)) "0" "1")
+              "")
+            (if value
+                (concat "0" (format format (gethash value ranks 0)))
+              (concat "1" absent))
+            (tired-sort-row-name row))))
+
+(defun tired--sort-rows (rows)
+  "Return ROWS in the order that `tired--sort-key' and the options set.
+Every row carries one key string, so the sort compares with
+`string<'.  A listing of 90 000 names makes 1.3 million comparisons,
+and a Lisp predicate per comparison costs more than a whole print of
+the listing.
 With `tired-group-directories' set, a directory comes first.
 Within a group, rows follow `tired--sort-key' and `tired--sort-flip',
 with the name as the tie-breaker.  A row whose value is nil has no
 value yet, such as an element count that waits in the idle queue, so
 it lists after every row that has one, in both directions."
-  (declare (side-effect-free t))
-  (let ((a-dir (and tired-group-directories
-                    (tired-entry-dirp (tired-sort-row-entry a))))
-        (b-dir (and tired-group-directories
-                    (tired-entry-dirp (tired-sort-row-entry b)))))
-    (cond
-     ((and a-dir (not b-dir)) t)
-     ((and b-dir (not a-dir)) nil)
-     (t (let ((left (tired-sort-row-value a))
-              (right (tired-sort-row-value b)))
-          (cond
-           ((and (null left) (null right))
-            (string< (tired-sort-row-name a)
-                     (tired-sort-row-name b)))
-           ((null left) nil)
-           ((null right) t)
-           ((if (numberp left) (< left right) (string< left right))
-            (not tired--sort-flip))
-           ((if (numberp left) (< right left) (string< right left))
-            tired--sort-flip)
-           (t (string< (tired-sort-row-name a)
-                       (tired-sort-row-name b)))))))))
+  (if (cdr rows)
+      (let* ((ranks (tired--sort-ranks rows))
+             (format (format "%%0%dd" (car ranks)))
+             (absent (make-string (car ranks) ?0))
+             (table (cdr ranks)))
+        (mapcar #'cdr
+                (sort (mapcar (lambda (row)
+                                (cons (tired--sort-key row format absent table)
+                                      row))
+                              rows)
+                      (lambda (a b) (string< (car a) (car b))))))
+    rows))
 
 (defun tired--table (directory)
   "Return the entry table for DIRECTORY, or nil."
@@ -1497,7 +1566,7 @@ the dotfile setting."
                            (tired--entry-visible-p entry))
                    (push (tired--sort-row directory entry) rows)))
                table))
-    (sort rows #'tired--lessp)))
+    (tired--sort-rows (nreverse rows))))
 
 (defun tired--directory-names (directory)
   "Return the entry names of DIRECTORY, or nil when unreadable."
