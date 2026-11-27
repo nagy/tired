@@ -725,10 +725,12 @@ and the empty-directory mark read the memo table alone.  The first
 display of the listing queues the walks, and Tired does them in the
 idle state.  One step reads one directory, one batch of names or one
 directory frame, so a keystroke stops a pass at the next step.  A
-directory above 2000 names takes its attributes 64 names at a time,
-so no single call holds Emacs for a whole directory.  That batch costs
-about three times as much per name as the one whole-directory read
-that a smaller directory takes.  A walk stops when
+directory above 2000 names counts and reads its attributes 64 names at
+a time, so neither a Lisp loop nor one call holds Emacs for a whole
+directory.  That batch costs about three times as much per name as the
+one whole-directory read that a smaller directory takes.  A batch also
+stops after five milliseconds, so a cold disk or a network file system
+bounds the step by the clock and not by the count.  A walk stops when
 =tired-directory-size-budget= seconds of its own stepping have
 passed, and the next idle pass continues:
 

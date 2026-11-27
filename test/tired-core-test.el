@@ -2326,6 +2326,77 @@ follows reprints the buffer and the total reaches the printed row."
           (should (= 2 attributes))
           (should (equal 9 (tired--directory-total sub))))))))
 
+(ert-deftest tired--size-walk-batches-a-large-directory ()
+  "A directory above the single-read limit reads one batch per step.
+The batch takes `tired--size-walk-batch' names, so no step holds the
+interpreter for a whole directory, and the step that reads the names
+of such a directory examines none of them."
+  (tired-test--with-fixture
+    (let ((tired-directory-size t)
+          (tired--size-walk-single-read-limit 1)
+          (tired--size-walk-batch 2)
+          (calls 0)
+          (most 0)
+          (examined 0)
+          (first-examined nil)
+          (original (symbol-function 'file-attributes))
+          (original-size (symbol-function 'tired--persistent-file-size)))
+      (tired root)
+      (let ((sub (expand-file-name "sub" root))
+            (job (tired--queue-job
+                  'size (tired--path-key (expand-file-name "sub" root)))))
+        (should job)
+        (cl-letf (((symbol-function 'file-attributes)
+                   (lambda (&rest args)
+                     (setq calls (1+ calls)
+                           most (max most calls))
+                     (apply original args)))
+                  ((symbol-function 'tired--persistent-file-size)
+                   (lambda (&rest args)
+                     (setq examined (1+ examined))
+                     (apply original-size args))))
+          (while (eq :more (tired--size-walk-advance job))
+            (unless first-examined
+              (setq first-examined examined))
+            (setq calls 0
+                  examined 0)))
+        (should (<= most 2))
+        (should (= 0 first-examined))
+        (should (equal 9 (tired--directory-total sub)))))))
+
+(ert-deftest tired--size-walk-batch-stops-at-the-clock ()
+  "A batch on a slow medium stops at its clock, not at its name count.
+Every attribute read counts against the clock, so a batch of 100 names
+of a disk that answers each call in 3 ms ends after two names instead
+of holding a keystroke for 300 ms."
+  (tired-test--with-fixture
+    (let ((tired-directory-size t)
+          (tired--size-walk-single-read-limit 1)
+          (tired--size-walk-batch 100)
+          (tired--size-walk-batch-seconds 0.005)
+          (calls 0)
+          (most 0)
+          (original (symbol-function 'file-attributes)))
+      (tired root)
+      (let ((sub (expand-file-name "sub" root))
+            (job (tired--queue-job 'size (tired--path-key
+                                          (expand-file-name "sub" root)))))
+        (should job)
+        (cl-letf (((symbol-function 'file-attributes)
+                   (lambda (&rest args)
+                     ;; Stand in for a cold disk or a network file system.
+                     (sleep-for 0.003)
+                     (setq calls (1+ calls)
+                           most (max most calls))
+                     (apply original args))))
+          (while (eq :more (tired--size-walk-advance job))
+            (setq calls 0)))
+        ;; `sub' holds three names: one step reads two of them, because
+        ;; the second read crosses the 5 ms clock and the third does not
+        ;; start.  An uncounted batch would read all three at once.
+        (should (= most 2))
+        (should (equal 9 (tired--directory-total sub)))))))
+
 (ert-deftest tired--size-store-keeps-a-persistent-total ()
   "A walk under a rule stores into the permanent table."
   (tired-test--with-fixture

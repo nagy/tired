@@ -43,4 +43,6 @@ call.  `tired--child-cache` fills at the end of the read phase instead
 of at the end of the read, because the count of a batched directory
 grows across steps.  ADR 0030 reuses the same step for a table of
 immutable file attributes, so the batched path pays off twice on a
-Git object tree.
+Git object tree.  ADR 0043 later moves the per-name half of the read
+step into the batch and bounds a batch by the clock as well as by its
+name count.

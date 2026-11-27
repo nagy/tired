@@ -304,12 +304,16 @@
 ;;   directory row of a chain alone and skips a remote directory, an
 ;;   excluded one and one with a young total.
 ;; - One size step reads one name list, one batch of
-;;   `tired--size-walk-batch' attributes, or one frame, so the idle
-;;   queue tests its budget and pending input between reads.  A
-;;   directory above `tired--size-walk-single-read-limit' takes the
-;;   batched path, because `directory-files-and-attributes' holds the
-;;   interpreter for its whole loop.  That path costs about three
-;;   times the whole-directory read per name.  See `docs/adr/0029'.
+;;   `tired--size-walk-batch' names, or one frame, so the idle queue
+;;   tests its budget and pending input between reads.  A directory
+;;   above `tired--size-walk-single-read-limit' takes the batched
+;;   path, because `directory-files-and-attributes' holds the
+;;   interpreter for its whole loop and a Lisp loop over its names
+;;   holds it too.  That path costs about three times the
+;;   whole-directory read per name.  A batch stops at
+;;   `tired--size-walk-batch-seconds' as well as at its name count, so
+;;   a slow medium bounds the step by the clock.  See `docs/adr/0029'
+;;   and `docs/adr/0043'.
 ;; - `tired-persistent-files' keeps the size of a file whose name
 ;;   carries its hash, so a warm walk of a Git object directory pays
 ;;   one name read per directory and no attribute read.  The table
@@ -2507,7 +2511,16 @@ command and the idle pass that runs later reads the option alone.")
 (defconst tired--size-walk-batch 64
   "Names that one directory size step reads the attributes of.
 The idle queue tests its budget and pending input between steps, so
-this count bounds the delay that one step adds to a keystroke.")
+this count bounds the delay that one step adds to a keystroke while
+the page cache answers each call.")
+
+(defconst tired--size-walk-batch-seconds 0.005
+  "Seconds that one directory size step spends on a batch of names.
+`tired--size-walk-batch' counts names, and a warm page cache answers
+one `file-attributes' call in a few microseconds.  A cold disk or a
+network file system costs a hundred times as much, so a batch also
+stops at this clock: a step then costs one name read over the budget
+and never the whole count.  See `docs/adr/0043'.")
 
 (defconst tired--size-walk-single-read-limit 2000
   "Largest directory that one directory size step reads whole.
@@ -2531,7 +2544,7 @@ the frames of the walk, the deepest first.  A frame is a plist with
 (defun tired--size-walk-frame (directory)
   "Return a fresh size walk frame for DIRECTORY.
 `:phase' names the step that the frame needs next, `:pending' holds
-the names that still wait for their attributes, `:count' counts the
+the names that the frame has not counted yet, `:count' counts the
 names that the frame saw, `:total' sums the bytes of its regular
 files, `:names' holds the child directories that it visits and
 `:rules' holds the matcher of `tired-persistent-files'."
@@ -2688,70 +2701,99 @@ call for the whole directory."
   (and (<= (length names) tired--size-walk-single-read-limit)
        (< (length names) (* 3 (length pending)))))
 
+(defun tired--size-walk-kept (frame names)
+  "Return (FRAME . WAITING) with the kept sizes of NAMES added to FRAME.
+A name that `tired-persistent-files' covers and that
+`tired--persistent-file-cache' holds adds its size and one to the
+count with no file system call at all.  WAITING holds every other
+name, in order, for the attribute read."
+  (let ((prefix (file-name-as-directory (plist-get frame :directory)))
+        (rules (plist-get frame :rules))
+        (total (plist-get frame :total))
+        (count (plist-get frame :count))
+        waiting)
+    (dolist (name names)
+      (if-let* ((size (tired--persistent-file-size (concat prefix name) rules)))
+          (setq total (+ total size)
+                count (1+ count))
+        (push name waiting)))
+    (cons (plist-put (plist-put frame :total total) :count count)
+          (nreverse waiting))))
+
 (defun tired--size-walk-read (walk)
   "Read the names of the head frame of WALK and fold them in.
-A name that `tired-persistent-files' covers and that
-`tired--persistent-file-cache' holds adds its size with no file
-system call at all.  The rest takes one
-`directory-files-and-attributes' call while that call costs less,
-and one batch of `tired--size-walk-batch' names per step otherwise,
-so no C call holds the interpreter for a whole directory.  An
-unreadable directory counts as empty."
+An unreadable directory counts as empty.  Up to
+`tired--size-walk-single-read-limit' names, this step folds the sizes
+that `tired-persistent-files' keeps and reads the rest with one
+`directory-files-and-attributes' call, which costs the least per
+entry.  A larger directory keeps its names in `:pending' and counts
+them one batch per step in `tired--size-walk-stat', so neither a C
+call nor a Lisp loop holds the interpreter for a whole directory.
+See `docs/adr/0029' and `docs/adr/0043'."
   (let* ((stack (tired--size-walk-stack walk))
          (frame (car stack))
          (directory (plist-get frame :directory))
-         (prefix (file-name-as-directory directory))
-         (rules (tired--persistent-file-matcher))
-         (names (seq-remove (lambda (name) (member name '("." "..")))
-                            (ignore-errors
-                              (directory-files directory nil nil t))))
-         (total (plist-get frame :total))
-         (count (plist-get frame :count))
-         pending)
-    (dolist (name names)
-      (let ((size (tired--persistent-file-size (concat prefix name) rules)))
-        (if size
-            (setq total (+ total size)
-                  count (1+ count))
-          (push name pending))))
-    (setq pending (nreverse pending))
-    (let ((ready (plist-put (plist-put (plist-put frame :total total)
-                                       :count count)
-                            :rules rules)))
-      (setcar stack
-              (if (or (null pending)
-                      (tired--size-walk-whole-read-p names pending))
-                  (tired--size-walk-scanned
-                   (tired--size-walk-fold
-                    ready
-                    (when pending
-                      (tired--size-walk-whole-pairs
-                       directory pending rules))))
-                (plist-put (plist-put ready :pending pending) :phase 'stat))))
+         (names (tired--directory-names directory))
+         (ready (plist-put frame :rules (tired--persistent-file-matcher))))
+    (setcar stack
+            (if (> (length names) tired--size-walk-single-read-limit)
+                (plist-put (plist-put ready :pending names) :phase 'stat)
+              (let* ((kept (tired--size-walk-kept ready names))
+                     (waiting (cdr kept)))
+                (if (or (null waiting)
+                        (tired--size-walk-whole-read-p names waiting))
+                    (tired--size-walk-scanned
+                     (tired--size-walk-fold
+                      (car kept)
+                      (when waiting
+                        (tired--size-walk-whole-pairs
+                         directory waiting (plist-get ready :rules)))))
+                  (plist-put (plist-put (car kept) :pending waiting)
+                             :phase 'stat)))))
     :more))
 
 (defun tired--size-walk-stat (walk)
   "Read the attributes of one batch of the head frame of WALK.
-The frame moves to its visit phase once its names run out, so the
-walk then queues the child directories that its batches found."
+The batch stops at `tired--size-walk-batch' names or at
+`tired--size-walk-batch-seconds' after its first name, whichever comes
+first, and the clock covers the attribute read itself, because that
+read is the part that a cold disk or a network file system stretches.
+A name that `tired-persistent-files' covers adds its size with no file
+system call and costs no clock.  The frame moves to its visit phase
+once its names run out, so the walk then queues the child directories
+that its batches found."
   (let* ((stack (tired--size-walk-stack walk))
          (frame (car stack))
          (directory (plist-get frame :directory))
+         (prefix (file-name-as-directory directory))
+         (rules (plist-get frame :rules))
          (pending (plist-get frame :pending))
-         (batch nil))
-    (dotimes (_ tired--size-walk-batch)
-      (when pending
-        (push (car pending) batch)
-        (setq pending (cdr pending))))
+         (deadline (+ (float-time) tired--size-walk-batch-seconds))
+         (taken 0)
+         (total (plist-get frame :total))
+         (count (plist-get frame :count))
+         pairs)
+    (while (and pending
+                (< taken tired--size-walk-batch)
+                (or (zerop taken) (< (float-time) deadline)))
+      (let ((name (car pending)))
+        (setq pending (cdr pending)
+              taken (1+ taken))
+        (if-let* ((size (and rules
+                             (tired--persistent-file-size
+                              (concat prefix name) rules))))
+            (setq total (+ total size)
+                  count (1+ count))
+          (push (cons name
+                      (ignore-errors
+                        (file-attributes (expand-file-name name directory))))
+                pairs))))
     (setcar stack
             (tired--size-walk-fold
-             (plist-put frame :pending pending)
-             (mapcar (lambda (name)
-                       (cons name
-                             (ignore-errors
-                               (file-attributes
-                                (expand-file-name name directory)))))
-                     (nreverse batch))))
+             (plist-put (plist-put (plist-put frame :total total)
+                                   :count count)
+                        :pending pending)
+             (nreverse pairs)))
     (when (null pending)
       (setcar stack (tired--size-walk-scanned (car stack))))
     :more))
