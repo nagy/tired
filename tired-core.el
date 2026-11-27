@@ -241,14 +241,15 @@
 ;;   same line, so a handler needs no second key.  `:level' alone cannot
 ;;   name a parent that sits above another row: the Go handler indents a
 ;;   method under a type that a function may separate from it.
-;; - `tired--paint-row-help' runs after `tabulated-list-print' and gives
-;;   every printed line its `help-echo'.  `tired--click-row' reads the row
-;;   under a click from the buffer of the clicked window.  A menu click
-;;   leaves point alone, so each row command goes through
-;;   `tired--context-command' and moves to the clicked position first, and
-;;   the `context-menu-functions' guard reads
-;;   `(boundp 'context-menu-functions)', because `mouse.el' owns that
-;;   variable.
+;; - `tired--print-row' is the `tabulated-list-printer' of the mode, so
+;;   every printed line takes its `help-echo' and its `mouse-face' as
+;;   the print inserts it, and no second pass walks the buffer.
+;;   `tired--click-row' reads the row under a click from the buffer of
+;;   the clicked window.  A menu click leaves point alone, so each row
+;;   command goes through `tired--context-command' and moves to the
+;;   clicked position first, and the `context-menu-functions' guard
+;;   reads `(boundp 'context-menu-functions)', because `mouse.el' owns
+;;   that variable.
 ;; - `tired--redraw' draws nothing while `tired--name-edit' holds, or a
 ;;   reprint would erase the typed names.  `tired--start-name-edit'
 ;;   empties `tired--subtree-starts', so a typed name moves no bounds, and
@@ -2392,27 +2393,26 @@ a double click toggles it."
     "mouse-2: visit in another window, double-click: expand or collapse")
    (t "mouse-2: visit in another window")))
 
-(defun tired--paint-row-help ()
-  "Add the help text and the mouse face to every printed row.
-`tabulated-list-print' erases and reprints the buffer, so this pass
-runs after each print.  The whole line carries the help text, so the
-indent of a nested row and the space beside the columns explain the
-mouse commands too.  The name alone carries `mouse-face', as Dired
-paints the name of a file, so the pointer highlights the name and
-leaves the rest of the row alone."
-  (let ((inhibit-read-only t))
-    (save-excursion
-      (goto-char (point-min))
-      (while (not (eobp))
-        (let ((row (tabulated-list-get-id)))
-          (when row
-            (add-text-properties
-             (line-beginning-position) (line-end-position)
-             (list 'help-echo (tired--mouse-help row)))
-            (when-let* ((name (tired--name-region)))
-              (add-text-properties (car name) (cdr name)
-                                   (list 'mouse-face 'highlight)))))
-        (forward-line 1)))))
+(defun tired--print-row (id columns)
+  "Print one row and paint its help text and its mouse face.
+ID and COLUMNS are the arguments that `tabulated-list-printer'
+receives.  The paint lands on the line that this call inserts, so no
+second pass walks the printed buffer, and a listing of 90 000 rows
+saves a walk of 90 000 lines.
+The whole line carries the help text, so the indent of a nested row
+and the space beside the columns explain the mouse commands too.
+The name alone carries `mouse-face', as Dired paints the name of a
+file, so the pointer highlights the name and leaves the rest of the
+row alone."
+  (let ((start (point)))
+    (tabulated-list-print-entry id columns)
+    (when id
+      (let ((end (1- (point)))
+            (inhibit-read-only t))
+        (add-text-properties start end (list 'help-echo (tired--mouse-help id)))
+        (when-let* ((name (tired--name-region-at id columns start end)))
+          (add-text-properties (car name) (cdr name)
+                               (list 'mouse-face 'highlight)))))))
 
 ;;; Sizes and the size walk
 
@@ -3434,25 +3434,31 @@ and the slash that closes a directory name."
       (string-remove-suffix "/" cell))
      (t cell))))
 
+(defun tired--name-region-at (row columns start end)
+  "Return the region that shows the name of ROW among COLUMNS.
+START and END bound the printed line of ROW.  The name column starts
+at the line start, and its cell holds two spaces per depth level, so
+the printed cell minus the name text gives the indent.  Return nil
+when the indent pushes the name past END, which a narrow window does
+to a name that the print cut."
+  (when (and row columns)
+    (let* ((cell (aref columns 0))
+           (indent (- (length cell) (length (tired--row-name-cell row))))
+           (from (+ start indent))
+           (to (min (+ from (length (tired--name-text row))) end)))
+      (when (and (<= start from) (<= from to))
+        (cons from to)))))
+
 (defun tired--name-region ()
   "Return the buffer region that shows the name of the row on this line.
-The name column starts at the line start, and its cell holds two
-spaces per depth level, so the printed cell minus the name text
-gives the indent.  The region stops before the slash that closes a
-directory name and before the arrow that targets a symbolic link.
-Return nil when the line holds no row."
+The region stops before the slash that closes a directory name and
+before the arrow that targets a symbolic link.  Return nil when the
+line holds no row."
   (let ((row (tired--row-at-point))
         (columns (tabulated-list-get-entry)))
     (when (and row columns)
-      (let* ((cell (aref columns 0))
-             (indent (- (length cell)
-                        (length (tired--row-name-cell row))))
-             (start (+ (line-beginning-position) indent))
-             (end (min (+ start (length (tired--name-text row)))
-                       (line-end-position))))
-        (when (and (<= (line-beginning-position) start)
-                   (<= start end))
-          (cons start end))))))
+      (tired--name-region-at row columns
+                             (line-beginning-position) (line-end-position)))))
 
 (defun tired--name-component-regions (row region)
   "Return (START . END) conses for the name components of ROW in REGION.
@@ -4325,7 +4331,6 @@ directory rows and the idle queue fills the size cells."
           (tabulated-list-print t)
           (setq tired--subtree-starts
                 (tired--subtree-start-positions tired--rows))
-          (tired--paint-row-help)
           (when tired--elements-queue-function
             (funcall tired--elements-queue-function))
           (tired--size-queue))
@@ -6011,6 +6016,9 @@ The directory contents come from `directory-files' and
   (add-hook 'kill-buffer-hook #'tired--cancel-expand-all-timer nil t)
   (setq-local tabulated-list-format (tired--format))
   (setq-local tabulated-list-entries #'tired--tabulated-entries)
+  ;; Every printed line takes its help text and its mouse face from the
+  ;; print itself, so no second pass walks the buffer after it.
+  (setq-local tabulated-list-printer #'tired--print-row)
   ;; Emacs draws the sort arrow in the padding, and every Tired column
   ;; stays unsortable, so a blank padding column would carry nothing.
   (setq-local tabulated-list-padding 0)

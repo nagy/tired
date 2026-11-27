@@ -99,10 +99,11 @@
 ;;   resolves them to one entry, and `tired-undo' cannot move such a path
 ;;   back.  `tired--rename-region' narrows a collapsed chain row to its
 ;;   leaf, so a rename moves the leaf alone.
-;; - Changing a text property sets the modified flag, and
-;;   `tired--paint-row-help' adds properties after every print, so a
-;;   listing buffer counts as modified.  Do not read that flag as a sign
-;;   of an unsaved name edit.
+;; - A print paints the help text and the mouse face of a row inside the
+;;   print itself, and `tabulated-list-print' clears the modified flag
+;;   after the last row, so a listing buffer stays unmodified after a
+;;   redraw.  `tired--name-edit' is the flag that says a name edit is
+;;   open, so no command reads `buffer-modified-p' for that state.
 ;; - `tired-delete' waits through a flag set when `tired-delete-delay'
 ;;   holds a positive number.  `tired--flagged-deletion' stays disjoint
 ;;   from the selection, because the countdown owns the path.  The
