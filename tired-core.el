@@ -56,9 +56,13 @@
 ;;   `docs/adr/0014-sort-on-the-value-the-row-prints.md' and
 ;;   `docs/adr/0040-sort-a-level-through-one-key-string.md'.
 ;; - `tired--display-rows' walks depth first and returns (ROW . DEPTH)
-;;   conses.  A `file-truename' set stops a symlink cycle, and
-;;   `tired--directory-entry-p' decides whether a row takes children,
-;;   so a symlink that resolves to a directory counts.
+;;   conses.  `tired--directory-entry-p' decides whether a row takes
+;;   children, so a symlink that resolves to a directory counts.  A plain
+;;   directory keeps its own name in the visited set, and only a
+;;   directory that a link reached takes a `file-truename' call, which
+;;   reads every level of the path.  A listing that a link opened swaps
+;;   its true root onto each plain name, so both spellings of one
+;;   directory meet.  See `docs/adr/0042'.
 ;; - `tired--collapsed-display-entry' swaps a directory row for the
 ;;   leaf of a single-entry chain before the sort.  It caches a
 ;;   `tired--chain' with one (MTIME . SIZE) stamp per level, and a
@@ -1639,38 +1643,43 @@ A buffer that never read the disk counts as changed."
   (declare (side-effect-free t))
   (not (equal (tired--shown-stamps) tired--listing-stamps)))
 
+(defconst tired--chain-limit 64
+  "Levels that one single-entry chain walk follows.
+A chain follows a real directory alone, so a symbolic link ends it
+and no cycle closes through one.  A tree that a bind mount
+duplicates can still loop, and no `file-truename' call sees that
+loop, so this count bounds the work and a chain that deep collapses
+no further.  See `docs/adr/0042'.")
+
 (defun tired--single-entry-leaf (directory)
   "Return the `tired--chain' of the single-entry walk from DIRECTORY.
 The leaf stays nil when DIRECTORY holds zero or several entries,
 because such a chain does not collapse.  Every later level shortens
 the chain: the walk stops at the first branch, at a hidden link, at
-an unreadable directory or at a cycle, and the entry that it reached
-becomes the leaf.  A visited-truename set stops cycles.  One
-attributes read per level records the stamp that a later refresh
-checks."
+an unreadable directory, at a level of `tired--chain-limit' and at
+a symbolic link, because a chain follows a real directory alone.
+One attributes read per level records the stamp that a later
+refresh checks."
   (let ((current (tired--path-key directory))
         (remote (if (file-remote-p directory) t 'local))
-        (seen (make-hash-table :test #'equal))
+        (levels 0)
         (visited nil)
         (stamps nil)
         (leaf nil)
         (searching t))
     (while searching
-      (let ((key (file-truename current)))
-        (if (gethash key seen)
+      (push current visited)
+      (push (tired--directory-stamp current) stamps)
+      (let ((names (tired--directory-names current)))
+        (if (or (/= 1 (length names))
+                (tired--chain-name-hidden-p (car names))
+                (>= (setq levels (1+ levels)) tired--chain-limit))
             (setq searching nil)
-          (puthash key t seen)
-          (push current visited)
-          (push (tired--directory-stamp current) stamps)
-          (let ((names (tired--directory-names current)))
-            (if (or (/= 1 (length names))
-                    (tired--chain-name-hidden-p (car names)))
-                (setq searching nil)
-              (let ((entry (tired--make-entry current (car names) nil remote)))
-                (setq leaf entry)
-                (if (tired-entry-dirp entry)
-                    (setq current (tired-entry-path entry))
-                  (setq searching nil))))))))
+          (let ((entry (tired--make-entry current (car names) nil remote)))
+            (setq leaf entry)
+            (if (tired-entry-dirp entry)
+                (setq current (tired-entry-path entry))
+              (setq searching nil))))))
     (tired--chain-create :leaf leaf
                          :visited (nreverse visited)
                          :stamps (nreverse stamps)
@@ -1982,16 +1991,28 @@ LIMIT is a row count that a caller can hold, or nil.  A walk that
 passes LIMIT throws `tired--row-overflow' with nil, so a caller
 measures a listing that fills the window without building the rest
 of it.  The caller discards the rows that unwound."
-  (let ((rows nil)
-        (count 0)
-        (seen (make-hash-table :test #'equal)))
+  (let* ((rows nil)
+         (count 0)
+         (seen (make-hash-table :test #'equal))
+         (root tired--directory)
+         ;; A listing that the user opened through a symbolic link has a
+         ;; root whose true name differs, and the resolved key of a
+         ;; directory below a link holds that true name.  Swap the root
+         ;; prefix, so both spellings of one directory meet.
+         (root-key (file-truename root)))
     (cl-labels
         ((emit (row)
            (push row rows)
            (when (and limit (> (setq count (1+ count)) limit))
              (throw 'tired--row-overflow nil)))
-         (walk (directory depth)
-           (let ((key (file-truename directory)))
+         (walk (directory depth &optional linked)
+           ;; A directory that no symbolic link reached has one name in
+           ;; the tree, so it needs no resolution: a `file-truename'
+           ;; call costs one file round trip per level of the path.
+           (let ((key (cond (linked (file-truename directory))
+                            ((equal root-key root) directory)
+                            (t (concat root-key
+                                       (substring directory (length root)))))))
              (unless (gethash key seen)
                (puthash key t seen)
                (dolist (sort-row (tired--sorted-directory-rows directory nil))
@@ -2026,8 +2047,10 @@ of it.  The caller discards the rows that unwound."
                               (tired--directory-entry-p display)
                               (tired--inserted-p
                                (tired-entry-path display)))
-                     (walk (tired-entry-path display) (1+ depth)))))))))
-      (walk tired--directory 0))
+                     (walk (tired-entry-path display) (1+ depth)
+                           (or linked
+                               (eq (tired-entry-type display) 'symlink))))))))))
+      (walk root 0))
     (nreverse rows)))
 
 (defun tired--rows-between (start end)

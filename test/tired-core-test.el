@@ -4409,6 +4409,37 @@ prompt closes, so an event that matures in a minibuffer never drops."
       (tired--file-changed '(descriptor created "/tmp/.#alpha.txt"))
       (should-not tired--revert-timer))))
 
+(ert-deftest tired-redraw-resolves-the-root-and-a-link-row ()
+  "A redraw asks `file-truename' for the root and a link row alone.
+A plain directory holds one name in the tree, and a chain follows a
+real directory alone, so neither costs a round trip per level: the
+root, the three levels of the chain and the one symbolic link of the
+fixture would cost five calls if every level resolved."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "chain/a/b" root) t)
+    (tired-test--write "chain/a/b/file.txt" "abc")
+    (let ((resolved 0)
+          (original (symbol-function 'file-truename)))
+      (cl-letf (((symbol-function 'file-truename)
+                 (lambda (&rest args)
+                   ;; Emacs calls the function again for its own work,
+                   ;; and the count covers the calls of Tired alone.
+                   (when (= 1 (length args))
+                     (setq resolved (1+ resolved)))
+                   (apply original args))))
+        (tired root))
+      (should (= 2 resolved)))))
+
+(ert-deftest tired-collapse-stops-at-the-chain-limit ()
+  "A chain walks `tired--chain-limit' levels and no more."
+  (tired-test--with-fixture
+    (let ((tired--chain-limit 2))
+      (make-directory (expand-file-name "chain/a/b" root) t)
+      (tired-test--write "chain/a/b/file.txt" "abc")
+      (tired root)
+      (should (member "chain/a" (tired-test--names)))
+      (should-not (member "chain/a/b" (tired-test--names))))))
+
 (ert-deftest tired-collapse-single-entry-chain ()
   "A chain of single-entry directories becomes one file row."
   (tired-test--with-fixture
