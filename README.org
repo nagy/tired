@@ -13,7 +13,7 @@ the output of =ls -l=.  Requires Emacs 31.1 or later.
   =drwxr-xr-x= form on request, dimmed when the bits match the entry
   type
 - Modification time column colored by `tired-date', which inherits
-  `org-date'
+  `org-date', and `tired-short-date' prints the stamp as ten digits
 - Size column colored by `tired-file-size', which inherits `default'
 - Directory slash colored by `tired-directory-suffix-face', which
   inherits `parenthesis'
@@ -1045,6 +1045,32 @@ A file with a mode string that holds fewer than ten characters prints
 that string as it stands, so a row from another file system or from a
 hand-built entry keeps its text.
 
+* Modified column
+
+The Modified column prints `tired-date-format', which starts as
+=%Y-%m-%d %H:%M=, so a row reads =2026-11-28 13:09=.  The column
+takes the width of the stamp, so a longer format widens it and the
+Mode column keeps its place.
+
+=tired-short-date= starts off.  Set it to t and the column prints the
+ten digits of =%y%m%d%H%M=, so the same row reads =2611281309=.  The
+six date digits add `tired-date-day', which inherits =bold=, over
+`tired-date', and the time keeps `tired-date' alone.  The option wins
+over `tired-date-format'.
+
+The short form takes ten places and the default long form sixteen, so
+the name column gains room for six more.  The CSV and text exports
+keep `tired-date-format' either way, and the listing takes the option
+at its next redraw.
+
+#+begin_src elisp
+  (setq tired-short-date t)
+#+end_src
+
+=docs/adr/0044-print-the-modified-column-as-ten-digits.md= holds the
+reasons for the option, its precedence over =tired-date-format= and the
+width that follows the stamp.
+
 * Name colors
 
 A name takes its face from the matching Dired face: `dired-directory',
@@ -1111,7 +1137,10 @@ a suffix rule anchored at the end of a line cannot match.
 
 The modification time column takes the =tired-date= face.  That face
 inherits =org-date=, so a theme colors the stamp the way it colors a
-date inside an Org file.  No other column prints a date or a time.
+date inside an Org file.  Under =tired-short-date=, the date digits of
+the stamp add =tired-date-day=, which inherits =bold=, so the date
+stands out and the time keeps =tired-date= alone.  No other column
+prints a date or a time.
 
 The size column takes the =tired-file-size= face.  That face inherits
 =default=, so a theme sets the size color on this face alone and Tired

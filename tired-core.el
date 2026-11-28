@@ -165,9 +165,12 @@
 ;;   and the pad of one row costs no room in another.  The Mode column
 ;;   takes four places, one more than the three digits of `755', so
 ;;   `755' and `4755' end at the same column and the shorter cell holds
-;;   the pad.  The Modified column takes the sixteen places of
-;;   `tired-date-format', and its pad-right space alone keeps one space
-;;   before the Mode cell.
+;;   the pad.  The Modified column takes the width of its stamp, so the
+;;   default `tired-date-format' gives sixteen places and
+;;   `tired-short-date' gives the ten of `tired--short-date-format'.
+;;   Its pad-right space alone keeps one space before the Mode cell, and
+;;   `tired--modified-places' measures the stamp, so a longer format
+;;   widens the column instead of sliding the Mode cell right.
 ;; - The name column start is the line start and its cell holds two
 ;;   spaces per depth level.  `tired--beginning-of-name' skips those
 ;;   spaces through `forward-line', which the byte compiler accepts
@@ -482,6 +485,17 @@ compares the octal permission bits of `tired--mode-octal', so a
   "Format string for the modification time column.
 See `format-time-string' for the available conversions."
   :type 'string)
+
+(defcustom tired-short-date nil
+  "When non-nil, print the Modified column as ten digits.
+A row then reads `2611281309' for 2026-11-28 13:09, the form of
+`%y%m%d%H%M', and the option wins over `tired-date-format'.  The
+six date digits add `tired-date-day' over `tired-date', and the time
+keeps `tired-date' alone.  The column takes ten places instead of
+the sixteen of the default long form, so the name column gains room
+for six more.  The CSV and text exports keep `tired-date-format'
+either way."
+  :type 'boolean)
 
 (defcustom tired-short-mode t
   "When non-nil, print the Mode column in octal.
@@ -912,7 +926,15 @@ paints the whole line, as the selection does.")
   '((t :inherit org-date))
   "Face for the modification time column.
 The column takes the Org date face, so a theme colors the stamp the
-way it colors a date in an Org file.")
+way it colors a date in an Org file.  With `tired-short-date' set,
+the date digits of the stamp add `tired-date-day' over this face.")
+
+(defface tired-date-day
+  '((t :inherit bold))
+  "Face for the date part of a short modification time.
+`tired-short-date' paints the year, the month and the day of the
+`%y%m%d%H%M' stamp with this face beside `tired-date', so the date
+stands out and the time keeps `tired-date' alone.")
 
 (defface tired-file-size
   '((t :inherit default))
@@ -3234,6 +3256,28 @@ matching symlink holds `777' and the whole cell already dims."
           (setq index (+ index 3)))
         cell)))))
 
+(defconst tired--short-date-format "%y%m%d%H%M"
+  "Format string of the ten digits that `tired-short-date' prints.")
+
+(defun tired--date-cell (entry)
+  "Return the Modified column string for ENTRY.
+With `tired-short-date' set, the cell holds the ten digits of
+`tired--short-date-format', such as `2611281309', and its six date
+digits carry `tired-date-day' beside `tired-date'.  The other form
+prints `tired-date-format' in `tired-date' alone."
+  (declare (side-effect-free t))
+  (let ((mtime (tired-entry-mtime entry))
+        (faces (tired--face-properties 'tired-date)))
+    (if (not tired-short-date)
+        (apply #'propertize (format-time-string tired-date-format mtime)
+               faces)
+      (let ((cell (apply #'propertize
+                         (format-time-string tired--short-date-format mtime)
+                         faces)))
+        (add-text-properties
+         0 6 (tired--face-properties '(tired-date tired-date-day)) cell)
+        cell))))
+
 (defun tired--row (row depth)
   "Return the tabulated list row for ROW at DEPTH.
 ROW is a `tired-entry' or a `tired-section'.  A section leaves the
@@ -3253,10 +3297,7 @@ Emacs 31 requires a vector of column descriptors here; a list makes
                     (tired--name-cell row))
             (tired--size-column row)
             (tired--elements-cell row)
-            (propertize (format-time-string tired-date-format
-                                            (tired-entry-mtime row))
-                        'face 'tired-date
-                        'font-lock-face 'tired-date)
+            (tired--date-cell row)
             (tired--mode-cell row))))
 
 (defun tired--tabulated-entries ()
@@ -3307,16 +3348,27 @@ current sort column flips the direction."
               'mouse-face 'header-line-highlight
               'help-echo "mouse-1: sort by this column"))
 
+(defun tired--modified-places ()
+  "Return the places the Modified column takes.
+The width follows the stamp, so a longer `tired-date-format'
+widens the column, and `tired-short-date' takes the ten digits of
+`tired--short-date-format'."
+  (declare (side-effect-free t))
+  (string-width (format-time-string (if tired-short-date
+                                        tired--short-date-format
+                                      tired-date-format)
+                                    0)))
+
 (defun tired--fixed-column-width ()
   "Return the width of the columns that keep their size.
 The sum covers the size, modification time, elements and mode
 columns, the left padding and the space after the name column.
 The mode column takes ten places in the long form and four in the
 short form of `tired-short-mode', so its four digits align right.
-The modified column takes the sixteen places of
-`tired-date-format'."
+The modified column takes the places of
+`tired--modified-places'."
   (declare (side-effect-free t))
-  (+ 37 (if tired-short-mode 4 10)))
+  (+ 21 (tired--modified-places) (if tired-short-mode 4 10)))
 
 (defun tired--name-column-width (&optional window)
   "Return the width of the name column for WINDOW.
@@ -3345,7 +3397,9 @@ column from the current listing."
          nil)
    (list (tired--column-label "Size" 'size) 9 nil :right-align t)
    (list (tired--column-label "Elements" 'elements) 10 nil :right-align t)
-   (list (tired--column-label "Modified" 'modified) 16 nil)
+   (list (tired--column-label "Modified" 'modified)
+         (tired--modified-places)
+         nil)
    (list (tired--column-label "Mode" 'mode)
          (if tired-short-mode 4 10)
          nil

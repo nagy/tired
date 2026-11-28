@@ -3137,6 +3137,42 @@ forced walk waits for the display that follows."
       (should (string= cell (format-time-string tired-date-format
                                                 (tired-entry-mtime entry)))))))
 
+(ert-deftest tired-short-date-cell-prints-ten-digits ()
+  "`tired-short-date' prints `%y%m%d%H%M' and bolds the day digits."
+  (tired-test--with-fixture
+    (tired root)
+    (let* ((tired-short-date t)
+           (entry (tired-test--entry "alpha.txt"))
+           (cell (aref (tired--row entry 0) 3)))
+      (should (string= cell (format-time-string "%y%m%d%H%M"
+                                                (tired-entry-mtime entry))))
+      (should (= 10 (string-width cell)))
+      (should (equal '(tired-date tired-date-day)
+                     (get-text-property 0 'face cell)))
+      (should (equal '(tired-date tired-date-day)
+                     (get-text-property 5 'face cell)))
+      (should (eq 'tired-date (get-text-property 6 'face cell)))
+      (should (eq 'tired-date (get-text-property 9 'face cell)))
+      (should (equal '(tired-date tired-date-day)
+                     (get-text-property 0 'font-lock-face cell)))
+      (should (eq 'tired-date (get-text-property 6 'font-lock-face cell))))))
+
+(ert-deftest tired-short-date-narrows-the-modified-column ()
+  "`tired-short-date' takes six places from the Modified column."
+  (let ((tired-short-mode nil))
+    (let ((tired-short-date nil))
+      (should (= 16 (nth 1 (aref (tired--format 20) 3))))
+      (should (= 16 (tired--modified-places)))
+      (should (= 47 (tired--fixed-column-width))))
+    (let ((tired-short-date t))
+      (should (= 10 (nth 1 (aref (tired--format 20) 3))))
+      (should (= 10 (tired--modified-places)))
+      (should (= 41 (tired--fixed-column-width))))
+    (let ((tired-date-format "%Y-%m-%d %H:%M:%S"))
+      (should (= 19 (tired--modified-places)))
+      (should (= 19 (nth 1 (aref (tired--format 20) 3))))
+      (should (= 50 (tired--fixed-column-width))))))
+
 (ert-deftest tired-name-face-survives-font-lock ()
   "Font-lock refontification does not strip the directory face."
   (tired-test--with-fixture
