@@ -291,7 +291,7 @@ name cell alone."
                 (tired--display-rows t))))
 
 (defmacro tired-test--write (name content)
-  "Write CONTENT to NAME inside `root'."
+  "Write the file NAME with CONTENT inside `root'."
   (declare (indent 1) (debug t))
   `(with-temp-file (expand-file-name ,name root)
      (insert ,content)))
@@ -425,7 +425,7 @@ point joins the range."
   (mapcar #'tired-entry-name (tired--selection-targets)))
 
 (defun tired-test--tar-put (header start text)
-  "Copy TEXT into the tar HEADER at START and return HEADER."
+  "Fill the tar HEADER from START with TEXT, and return HEADER."
   (let ((index 0))
     (while (< index (length text))
       (aset header (+ start index) (aref text index))
@@ -526,7 +526,7 @@ The record starts with its own decimal length."
                         (1- (ash (- value) 1)))))
 
 (defun tired-test--thrift-header (previous field type)
-  "Return the field header of FIELD with TYPE, after PREVIOUS.
+  "Return, after PREVIOUS, the field header of FIELD with TYPE.
 A field id more than 15 above the one before it takes the long form."
   (let ((delta (- field previous)))
     (if (and (> delta 0) (< delta 16))
@@ -534,14 +534,14 @@ A field id more than 15 above the one before it takes the long form."
       (append (list type) (tired-test--zigzag field)))))
 
 (defun tired-test--thrift-int (previous field value &optional type)
-  "Return the integer field FIELD with VALUE, after PREVIOUS.
+  "Return, after PREVIOUS, the integer field FIELD with VALUE.
 TYPE is the compact type of the value, `i32' unless the format fixes
 an `i64'."
   (append (tired-test--thrift-header previous field (or type 5))
           (tired-test--zigzag value)))
 
 (defun tired-test--thrift-string (previous field text)
-  "Return the binary field FIELD with TEXT, after PREVIOUS."
+  "Return, after PREVIOUS, the binary field FIELD with TEXT."
   (append (tired-test--thrift-header previous field 8)
           (tired-test--leb128 (length text))
           (string-to-list text)))
@@ -637,7 +637,7 @@ ARGS reach `tired-test--parquet-footer'."
              (list ,@args)))))
 
 (defmacro tired-test--write-bytes (name content)
-  "Write CONTENT, a unibyte string, to NAME inside `root'."
+  "Write NAME with CONTENT, a unibyte string, inside `root'."
   (declare (indent 1) (debug t))
   `(let ((coding-system-for-write 'no-conversion))
      (with-temp-file (expand-file-name ,name root)

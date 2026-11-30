@@ -443,7 +443,7 @@ faces that the buffer fontification gave it."
             fields))
 
 (defun tired--treesit-kind (node spec)
-  "Return the section kind that SPEC declares for NODE, or nil."
+  "Return the section kind that NODE gets from SPEC, or nil."
   (declare (side-effect-free t))
   (alist-get (treesit-node-type node) (plist-get spec :kinds)
              nil nil #'equal))
@@ -476,7 +476,7 @@ above NODE, such as a decorator, can move the line upward."
     (line-number-at-pos (treesit-node-start node))))
 
 (defun tired--treesit-shown-p (node spec)
-  "Return non-nil when SPEC shows NODE as a section.
+  "Return non-nil when NODE appears as a section under SPEC.
 SPEC may name a `:filter' function, which receives NODE and decides
 whether NODE appears.  Without one every node of a known kind
 appears."
@@ -484,7 +484,7 @@ appears."
     (or (null filter) (funcall filter node))))
 
 (defun tired--treesit-parent (node spec)
-  "Return the parent line that SPEC names for NODE, or nil.
+  "Return the parent line that NODE gets from SPEC, or nil.
 SPEC may name a `:parent' function, which receives NODE and returns
 the line of the section row that holds it.  A grammar that nests one
 declaration inside another needs no such function, because its level
@@ -883,7 +883,7 @@ gave it."
             (treesit-node-children node t)))
 
 (defun tired--toml-field-node (table name)
-  "Return the value node of the pair NAME in the TOML inline table TABLE."
+  "Return the value node that TABLE holds for the pair NAME."
   (declare (side-effect-free t))
   (when-let* ((pair (seq-find (lambda (child)
                                 (and (equal (treesit-node-type child) "pair")
@@ -892,7 +892,7 @@ gave it."
     (tired--toml-pair-value pair)))
 
 (defun tired--toml-field-text (table name)
-  "Return the plain value text of the pair NAME in the TOML inline table TABLE."
+  "Return the plain value text that TABLE holds for the pair NAME."
   (declare (side-effect-free t))
   (when-let* ((value (tired--toml-field-node table name)))
     (treesit-node-text value t)))
@@ -1113,7 +1113,7 @@ declaration."
     (string-join (nreverse tokens) " ")))
 
 (defun tired--sqlite-table-count (db table)
-  "Return the number of rows that TABLE of DB holds.
+  "Return the number of rows that DB holds in TABLE.
 A view answers the same query, because SQLite counts its rows on a
 read.  Return nil when the query fails."
   (condition-case nil
@@ -1121,7 +1121,7 @@ read.  Return nil when the query fails."
     (error nil)))
 
 (defun tired--sqlite-open-table (section table &optional _other-window)
-  "Show TABLE of the database that SECTION belongs to.
+  "Open the database that SECTION belongs to at TABLE.
 Open the database in `sqlite-mode' and move point to the row of
 TABLE.  OTHER-WINDOW stays unused, because `sqlite-mode-open-file'
 chooses the window itself."
@@ -1327,7 +1327,7 @@ the file carries no readable footer."
   "Size of one tar header block and of one tar data block.")
 
 (defun tired--tar-field (header start end)
-  "Return the text between START and END of the tar HEADER.
+  "Return the HEADER text between START and END.
 Stop at the first NUL byte, as the format intends."
   (declare (pure t) (side-effect-free t))
   (let* ((text (substring header start end))
@@ -1521,7 +1521,7 @@ archive has no lines.  Its action extracts the member."
     (current-buffer)))
 
 (defun tired--tar-extract (path member)
-  "Write the archive member MEMBER of PATH to a new temporary file.
+  "Write PATH's archive member MEMBER to a new temporary file.
 Return the file name.  Signal a user error when the archive holds no
 such member, or when the member is a directory or a link."
   (let ((buffer (tired--tar-archive-buffer path)))
@@ -1549,7 +1549,7 @@ such member, or when the member is a directory or a link."
       (kill-buffer buffer))))
 
 (defun tired--tar-open-member (section member &optional other-window)
-  "Visit MEMBER of the archive that SECTION belongs to.
+  "Visit, from SECTION's archive, the archive member MEMBER.
 Extract the member to a temporary file first.  OTHER-WINDOW shows the
 file in another window."
   (let ((file (tired--tar-extract (tired-section-path section) member)))

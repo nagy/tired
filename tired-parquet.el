@@ -230,7 +230,7 @@ when the data ends first."
           type)))
 
 (defun tired--thrift-enum (table value)
-  "Return the name of VALUE in TABLE, or VALUE when TABLE lacks it."
+  "Return the name that TABLE gives to VALUE, or VALUE when TABLE lacks it."
   (declare (pure t) (side-effect-free t))
   (if (and (integerp value) (>= value 0) (< value (length table)))
       (aref table value)

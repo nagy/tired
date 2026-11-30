@@ -35,7 +35,25 @@
 
 (declare-function evil-visual-pre-command "evil" (&optional command))
 
+(declare-function evil-get-command-property "evil" (command property))
+
+(declare-function evil-goto-first-line "evil" (&optional count))
+
+(declare-function evil-force-normal-state "evil" nil)
+
+(declare-function evil-replace "evil" (&optional count))
+
+(declare-function tired-evil--name-edit "tired-evil" nil)
+
+(declare-function tired-evil-local-mode "tired-evil" (&optional arg))
+
 (declare-function tired-evil-mode "tired-evil" (&optional arg))
+
+;; The state variable belongs to the optional evil layer, and the command
+;; set belongs to the library under test; neither is loaded at compile time.
+(defvar evil-state)
+
+(defvar tired-evil-region-commands)
 
 (ert-deftest tired-evil-mode-binds-the-tired-commands ()
   "The global evil mode gives a Tired buffer dired-style keys."

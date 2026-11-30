@@ -566,7 +566,7 @@ The fence needs the same character and at least the same length."
     (if (eq (aref (match-string 1 line) 0) ?=) 1 2)))
 
 (defun tired--markdown-record (state level)
-  "Add one heading at LEVEL to STATE and return STATE."
+  "Update STATE with one heading at LEVEL and return STATE."
   (unless (tired--markdown-state-first state)
     (setf (tired--markdown-state-first state) level))
   (let ((counts (tired--markdown-state-counts state)))
@@ -574,7 +574,7 @@ The fence needs the same character and at least the same length."
   state)
 
 (defun tired--markdown-line (state line)
-  "Record the heading of LINE in STATE and return STATE.
+  "Update STATE with the heading of LINE and return STATE.
 A line inside a fence never counts, and a fence line never counts.
 A setext underline counts only under a paragraph line, so a thematic
 break after a blank line stays out."

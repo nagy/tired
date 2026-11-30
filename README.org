@@ -1616,11 +1616,12 @@ installed, and the Nix check puts evil on the load path of its build
 Emacs.
 
 The Rust, Python and Go section tests skip themselves when no grammar
-is present.  Point =TREESIT_EXTRA_LOAD_PATH= at the directory that
-holds =libtree-sitter-rust.so=, =libtree-sitter-python.so= and
-=libtree-sitter-go.so= to run them.  The
-compressed archive tests skip themselves when =gzip= or =zstd= is
-absent, and the Nix check supplies =zstd=.
+is present.  Outside =nix develop=, point =treesit-extra-load-path= at
+a directory that holds =libtree-sitter-rust.so=,
+=libtree-sitter-python.so= and =libtree-sitter-go.so= to run them;
+inside it, the wrapper Emacs fills that variable from the grammars the
+flake builds.  The compressed archive tests skip themselves when
+=gzip= or =zstd= is absent, and the Nix check supplies =zstd=.
 
 * Design notes
 

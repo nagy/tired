@@ -3628,7 +3628,7 @@ and on a nested row it put it inside the indent."
      ,@body))
 
 (defun tired-test--tree-with-files (root count)
-  "Create COUNT directories under ROOT, each with two files.
+  "Create, under ROOT, COUNT directories, each with two files.
 Two files keep a directory from collapsing into a single row, so
 every directory prints one row and adds two rows when it expands."
   (dotimes (index count)

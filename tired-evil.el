@@ -6,7 +6,6 @@
 ;; URL: https://github.com/nagy/tired
 ;; Version: 0.1.0
 ;; Keywords: files convenience
-;; Package-Requires: ((emacs "31.1") (evil "1.14"))
 
 ;; This file is free software: you can redistribute it and/or modify
 ;; it under the terms of the GNU Affero General Public License as
@@ -184,7 +183,7 @@ A narrow set, because visual state needs its text objects.  Every
 command here reads the active region.")
 
 (defun tired-evil--bind (state keys)
-  "Bind KEYS as `tired-evil-local-mode' keys in STATE."
+  "In STATE, bind KEYS as `tired-evil-local-mode' keys."
   (apply #'evil-define-minor-mode-key state 'tired-evil-local-mode
          (mapcan (lambda (binding)
                    (list (key-parse (car binding)) (cdr binding)))

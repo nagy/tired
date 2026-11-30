@@ -241,7 +241,7 @@ meantime."
     t))
 
 (defun tired--parking-slot (target slots)
-  "Return SLOTS with a trash slot for TARGET.
+  "Give TARGET a trash slot in SLOTS and return SLOTS.
 SLOTS holds (PATH . TRASH-NAME) conses.  Add a free trash name for
 TARGET when SLOTS holds none for it, so one name serves every
 cycle of one action and the trash holds one entry per path."
@@ -262,7 +262,7 @@ pass.  SKIP names the buffer that the caller refreshed itself, as
           (ignore-errors (tired-refresh)))))))
 
 (defun tired--push-undo (description undo redo)
-  "Hand UNDO and REDO to the undo stack as the two sides of DESCRIPTION.
+  "Record DESCRIPTION on the undo stack with UNDO and REDO as its two sides.
 When `tired-undo-push-functions' is non-nil, those functions take
 the action and Tired keeps no redo path.  Otherwise the action
 joins `tired--undo-actions', and `tired--redo-actions' empties,
@@ -318,7 +318,7 @@ redo function."
                                        (funcall (nth 2 action))))))
 
 (defun tired--report-operation (verb place done failures)
-  "Print one line that names DONE successes of VERB at PLACE.
+  "Print one line that names, for VERB at PLACE, DONE successes.
 PLACE holds the destination name, or nil when the verb needs none.
 FAILURES holds `(PATH . MESSAGE)' conses, and the line names the
 first failed path."
@@ -418,9 +418,9 @@ no longer shows leaves point where the refresh put it."
       (goto-char (point-min))))))
 
 (defun tired--apply-to-targets (verb place function &optional paths keep-selection)
-  "Call FUNCTION with each target path and then clear the selection.
-VERB names the action and PLACE names its destination.  PATHS names
-the paths to act on, and a nil value reads the targets of the
+  "Act on VERB's targets at PLACE and clear the selection.
+Call FUNCTION with each target path.  PATHS names the paths to act on,
+and a nil value reads the targets of the
 command.  KEEP-SELECTION non-nil leaves the transient selection as it
 stands, because a deletion timer owns its rows and the user never
 selected them.  The command prints one line that names the count, the
@@ -489,7 +489,7 @@ Each pair holds the trashed path and the original path."
     restored))
 
 (defun tired--undo-copy (created slots trashed)
-  "Remove CREATED paths and put TRASHED paths back.
+  "Remove CREATED paths, park them in SLOTS and put TRASHED paths back.
 Return (COUNT . SLOTS), where COUNT is the number of paths that
 moved and SLOTS holds the trash name of every CREATED path, so a
 later `tired--redo-copy' finds the copy again."
@@ -503,7 +503,7 @@ later `tired--redo-copy' finds the copy again."
     (cons restored slots)))
 
 (defun tired--redo-copy (slots trashed)
-  "Park the TRASHED paths again and put every SLOTS copy back.
+  "Put every SLOTS copy back and park the TRASHED paths again.
 SLOTS holds (PATH . TRASH-NAME) conses.  Return the number of
 paths that moved."
   (let ((restored (+ (tired--move-pairs trashed)
@@ -548,7 +548,7 @@ Return nil when PATH is absent."
     (tired--trash-move path)))
 
 (defun tired--name-target (path name)
-  "Return the path that the base name NAME gives to PATH.
+  "Return the path that PATH becomes when its base name is NAME.
 The result joins PATH's directory and NAME as plain text, so no
 name reaches `expand-file-name'.  A name such as \"~\" then stays a
 file name in that directory, and never names the home directory."
@@ -604,9 +604,9 @@ canonical name settles the link before the key."
       (concat "path:" (directory-file-name target)))))
 
 (defun tired--destination-plan (paths directory &optional full-path)
-  "Return a hash table that maps every path of PATHS to its destination.
+  "Return a hash table that maps PATHS to destinations in DIRECTORY.
 FULL-PATH names the destination of a lone source, and every other
-destination holds the base name of its source in DIRECTORY.  Signal
+destination holds the base name of its source.  Signal
 a user error when two sources reach one destination, before the
 command trashes or creates anything, because one undo journal cannot
 restore two sources that share a destination."
@@ -1014,7 +1014,7 @@ name, so the commit refuses it."
     (nreverse changes)))
 
 (defun tired--rename-source-above (path sources)
-  "Return the change of SOURCES whose source holds PATH, or nil.
+  "Return the change for PATH among SOURCES, or nil.
 PATH is the expanded source of one change, and SOURCES maps an
 expanded source path to its change.  Walk the parents of PATH, so a
 deep descendant reaches the directory that the same commit renames."
@@ -1351,7 +1351,7 @@ in place."
     (nreverse marks)))
 
 (defun tired--shell-mark-count (string mark)
-  "Return the number of MARK characters in STRING."
+  "Return the number of characters in STRING that match MARK."
   (let ((regexp (regexp-quote mark))
         (start 0)
         (count 0))
@@ -1423,7 +1423,7 @@ for each other."
     (list body (or background sequential) sequential)))
 
 (defun tired--shell-on-each (command files)
-  "Return one shell command body per path in FILES.
+  "Return one shell command body from COMMAND for every path in FILES.
 A `?' mark in COMMAND takes the file name.  A COMMAND without a
 mark takes the name at its end, after a space."
   (let ((substitutes (tired--shell-mark-match-p command "?"))
@@ -1437,7 +1437,7 @@ mark takes the name at its end, after a space."
             names)))
 
 (defun tired--shell-once (command files)
-  "Return one shell command body for the whole list of FILES.
+  "Return one shell command body from COMMAND for the list in FILES.
 A substitution mark in COMMAND takes the shell-quoted list, and a
 COMMAND without a mark takes the list at its end."
   (let ((names (mapconcat (lambda (path)

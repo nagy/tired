@@ -141,7 +141,7 @@ Return JOB when it joins the queue, and nil when it does not."
       job)))
 
 (defun tired--queue-adopt (job buffer)
-  "Make BUFFER wait for the repaint of JOB."
+  "Record JOB, so that BUFFER waits for its repaint."
   (unless (memq buffer (tired--job-owners job))
     (push buffer (tired--job-owners job))))
 

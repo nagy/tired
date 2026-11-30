@@ -1188,7 +1188,7 @@ directory, so a redraw asks no second time per row."
     table))
 
 (defun tired--make-entry (directory name &optional attributes remote)
-  "Return a `tired-entry' for NAME inside DIRECTORY.
+  "Return the `tired-entry' that DIRECTORY lists as NAME.
 ATTRIBUTES defaults to the result of `file-attributes' for the file.
 `tired--read-entries' passes attributes that it already fetched.
 REMOTE carries the network state that the caller read for DIRECTORY:
@@ -1454,7 +1454,7 @@ and NAME the name that breaks a tie."
   name)
 
 (defun tired--sort-row (directory entry)
-  "Return the `tired-sort-row' for ENTRY inside DIRECTORY.
+  "Return the `tired-sort-row' that DIRECTORY gives its ENTRY.
 The name key reads ENTRY, so a collapsed chain keeps the group and
 the order of its directory.  Every other key reads the row that the
 listing shows, so the order follows the size, the time and the mode
@@ -1749,10 +1749,10 @@ walked level instead of a directory read."
   (tired--chain-leaf (tired--collapse-result directory)))
 
 (defun tired--collapsed-display-entry (directory entry)
-  "Return a display clone for ENTRY when it collapses to one entry.
-DIRECTORY is the listed parent and provides the relative name.  The
-result is nil when ENTRY is not a directory or does not collapse.
-The leaf of the chain can be a file or a directory.  A remote
+  "Return the display clone that DIRECTORY lists for ENTRY, or nil.
+ENTRY collapses into one row and DIRECTORY provides the relative
+name.  The result is nil when ENTRY is not a directory or does not
+collapse.  The leaf of the chain can be a file or a directory.  A remote
 directory never collapses, because the chain walk reads one
 directory per level, and every read costs a network round trip."
   (when (and tired-collapse-single-child
@@ -1817,8 +1817,8 @@ ITEM is a plist with `:label' and `:line', plus the optional keys
 
 (defun tired--section-cache-key (handler time size)
   "Return the key that `tired--sections' stores with the sections.
-TIME is the modification time of the file, SIZE its length and
-HANDLER the function that parses it.  The key holds the options that
+HANDLER is the function that parses the file, TIME its modification
+time and SIZE its length.  The key holds the options that
 the built-in handler reads, because a new value must reach a file
 that did not change.  A handler of another package names no option
 here, so it reaches the same effect through `tired-clear-caches'.
@@ -1878,7 +1878,7 @@ found nothing."
        (gethash (tired--path-key path) tired--expanded)))
 
 (defun tired--set-expanded (path value)
-  "Record VALUE as the expansion state of PATH."
+  "Record the expansion state of PATH as VALUE."
   (when (hash-table-p tired--expanded)
     (if value
         (puthash (tired--path-key path) t tired--expanded)
@@ -1898,7 +1898,7 @@ same line fold together and no other row collides with them."
        (gethash (tired--section-key section) tired--folded)))
 
 (defun tired--set-folded (section value)
-  "Record VALUE as the fold state of SECTION."
+  "Record the fold state of SECTION as VALUE."
   (when (hash-table-p tired--folded)
     (if value
         (puthash (tired--section-key section) t tired--folded)
@@ -1928,7 +1928,7 @@ takes the face of the section kind."
                             (tired--section-face section)))
 
 (defun tired--section-rows (entry depth)
-  "Return (SECTION . DEPTH) conses for the sections of ENTRY.
+  "Return one cons of a section and its depth for every section of ENTRY.
 DEPTH is the depth of the file row, so every section indents below
 it.  A section that names its parent line indents one level under
 that parent row, and a folded section hides every later row that
@@ -2225,14 +2225,14 @@ earlier one that covers the same text."
     (nreverse spans)))
 
 (defun tired--entry-name-spans (entry name)
-  "Return the `tired-name-faces' spans for NAME of ENTRY.
+  "Return the `tired-name-faces' spans that ENTRY gives to NAME.
 A directory returns no span, because the directory face marks the
 tree structure."
   (unless (tired-entry-dirp entry)
     (tired--user-name-spans name)))
 
 (defun tired--paint-name-spans (name spans)
-  "Paint SPANS over NAME and return the result.
+  "Paint NAME with SPANS and return the result.
 Each span is (START END FACE).  A span combines its face with a face
 the text already holds, so a span inherits an attribute of the base
 face.  NAME itself stays unchanged."
@@ -2637,7 +2637,7 @@ reads the directory itself."
   (gethash (tired--path-key directory) tired--child-cache))
 
 (defun tired--size-store (key total walk)
-  "Store TOTAL for KEY under the start stamp of WALK.
+  "KEY's total becomes TOTAL as of the start stamp of WALK.
 A KEY that matches `tired-persistent-directories' lands in
 `tired--size-cache-permanent', so no window drops it."
   (puthash key (cons total (or (tired--size-walk-stamp walk) (float-time)))
@@ -2692,7 +2692,7 @@ no directory of its own."
   (plist-put frame :phase 'visit))
 
 (defun tired--size-walk-whole-pairs (directory pending rules)
-  "Return the attribute pairs of PENDING inside DIRECTORY.
+  "Return the attribute pairs that DIRECTORY holds for PENDING.
 RULES holds the matcher of `tired-persistent-files'.  A name that the
 session table answered stays out of the result, so the fold never
 counts it twice.  RULES nil means that no name answered, and one
@@ -2917,7 +2917,7 @@ still waits for the total and the repaint that ends it."
             (tired--queue-drop job)))))))
 
 (defun tired--size-enqueue (key directory &optional force entry)
-  "Queue an idle walk of DIRECTORY under the cache key KEY.
+  "Queue, under the cache key KEY, an idle walk of DIRECTORY.
 A kept total, a young total, a remote directory, an excluded
 directory and a queued walk cost no walk.  A kept total is one that
 `tired--size-cache-permanent' holds, so a refresh walks no directory
@@ -2933,7 +2933,8 @@ started before FORCE, because that walk can still store a scan that
 predates the change.  The new walk takes the owners of the walk it
 replaces, so no listing that waited loses its repaint.  A walk that
 started after FORCE stays, so one
-refresh never restarts itself."
+refresh never restarts itself.  ENTRY, when non-nil, is the row that
+asked for the walk, so its listing takes ownership of the new one."
   (when (and (or tired-directory-size-walk tired--size-walk-once)
              (not (gethash key tired--size-cache-permanent))
              (not (tired--size-skip-p directory entry))
@@ -3209,7 +3210,7 @@ face."
     ('symlink #o777)))
 
 (defun tired--mode-expected-p (entry modes)
-  "Return non-nil when MODES holds exactly the bits ENTRY expects.
+  "Return non-nil when ENTRY expects exactly the bits in MODES.
 MODES is the mode string that `file-attributes' returns.  An entry
 type without an expectation matches nothing."
   (declare (pure t) (side-effect-free t))
@@ -3597,7 +3598,7 @@ directory."
     (nreverse regions)))
 
 (defun tired--component-path (row index)
-  "Return the absolute name of chain component INDEX of ROW.
+  "Return the absolute name of the chain component of ROW at INDEX.
 Index 0 names the component just below the listed directory, and
 the last index names the leaf of the chain."
   (declare (pure t) (side-effect-free t))
@@ -4335,7 +4336,7 @@ Return nil when the listing no longer shows ROW."
       (point))))
 
 (defun tired--row-name-position (row offset)
-  "Return the buffer position OFFSET characters into the name of ROW.
+  "Return the position in the name of ROW that lies OFFSET characters in.
 Return nil when the listing no longer shows ROW.  A point past the
 end of the line stops there, so a name that a reprint shortened
 still holds point on its row."
@@ -4932,11 +4933,10 @@ costs no more rows than the window holds."
     t))
 
 (defun tired--frontier-rows (limit &optional refused)
-  "Return the expandable rows of the least printed depth.
-Keep the display order, and skip a row whose key belongs to
-REFUSED, so a directory that a read failed never returns to the
-frontier.  Return nil when no row expands, and nil when the walk
-passes LIMIT rows."
+  "Return the expandable rows of the least printed depth, at most LIMIT.
+Keep the display order, and skip a row whose key belongs to REFUSED, so
+a directory that a read failed never returns to the frontier.  Return
+nil when no row expands."
   (declare (side-effect-free t))
   (catch 'tired--row-overflow
     (let ((rows (tired--display-rows t limit))
@@ -4987,7 +4987,7 @@ stopped the fill."
     (cons journal cut)))
 
 (defun tired--drop-fill-tail (journal count)
-  "Uninsert up to COUNT directories from the newest end of JOURNAL.
+  "Uninsert the newest directories of JOURNAL, at most COUNT of them.
 Return the journal that remains, newest first."
   (let ((remaining journal))
     (dotimes (_ count)
@@ -5870,7 +5870,7 @@ takes the file back from the browser."
     (deactivate-mark)))
 
 (defun tired--context-command (position command)
-  "Return a command that calls COMMAND at POSITION.
+  "Return a command that runs at POSITION and calls COMMAND.
 A context menu click does not move point, so the command moves
 there first and then reads the row at point."
   (lambda ()

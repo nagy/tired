@@ -55,8 +55,8 @@ that span more than one file.
 
 ```sh
 nix build                       # package
-nix flake check                 # package + ERT suite + lint check
-nix develop                     # Emacs with evil, git and treefmt
+nix flake check                 # package + ERT suite + lint, relint and treefmt
+nix develop                     # Emacs with evil and the grammars, git, zstd
 nix fmt                         # nixfmt only
 emacs --batch -L . -L test --eval '(setq byte-compile-error-on-warn t)' \
   -f batch-byte-compile *.el test/*.el
@@ -68,26 +68,24 @@ emacs --batch -L . -L test \
 Run `nix flake check` before a commit.  A new file must be `git add`-ed
 first, because the flake sources take git-tracked files alone.
 
-- `packages.tired` (= `default`) is an inline `melpaBuild` wrapped in
-  `makeOverridable`.  Arguments: `emacs`, `emacsPackages`, `melpaBuild`,
-  `version`, `treesitGrammars`, `evil`.  One Emacs package set supplies
-  every dependency.  `melpaBuild` closes over the Emacs of its package
-  set, so an `emacs` argument on the build does nothing.
-  `packageRequires` stays empty, so the metadata names no elisp
-  dependency.  `checkInputs` holds the tree-sitter Rust, Python, Go, Markdown
-  and TOML grammars, and `checkPhase` exports
-  `TREESIT_EXTRA_LOAD_PATH` and puts `zstd` on the path for the archive
-  fixtures.  A missing grammar skips its test instead of failing.
-- `checks.lint` is `mkLint`: `package-lint` on `tired.el` and
-  `test/*.el`, `checkdoc` on the nine libraries and `test/*.el`, and
-  `relint` on the same set.  `checkdoc` and `relint` exit 0 while they
-  report, so the check gates on output.  `package-lint-main-file`
-  names `tired.el`, because no test file carries a header.
-- Systems: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`,
-  `aarch64-darwin`.  `meta.platforms` is `lib.platforms.unix`.
-- The version string is `0.1.0-unstable-<commit date>`, derived from the
-  flake source info.  `postPatch` rewrites the `;; Version:` header, so
-  package.el, package-lint and the store path agree.
+- `packages.tired` (= `default`) comes from the shared `common` Emacs flake
+  part.  The flake sets only what the header cannot: `buildRequires` holds
+  evil and the tree-sitter Rust, Python, Go, Markdown and TOML grammars, so
+  the wrapper's `treesit-extra-load-path` reaches the suite and a missing
+  grammar skips its test instead of failing.  `checkInputs` puts `zstd` on
+  the `PATH` of `checkPhase` for the archive fixtures, and `tests.byteCompile`
+  compiles the suites with warnings as errors.  `packageRequires` stays empty,
+  so the metadata names no elisp dependency.
+- The style gate is the part's `checks.lint`: `package-lint` on `tired.el` and
+  `test/*.el` and `checkdoc` over every library and suite.  `checks.relint`
+  is this repository's own, because the part runs no third program: it feeds
+  every file to `relint` and gates on output, since relint exits 0 while it
+  reports.
+- Systems: `x86_64-linux`.  The grammars are ELF libraries, so the outputs
+  stay tied to the platform they were built on.
+- The version string is the header's `0.1.0` plus the part's
+  `-unstable-<commit date>` suffix, so package.el, package-lint and the store
+  path agree.
 
 ## Architecture
 
