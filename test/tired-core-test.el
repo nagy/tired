@@ -2376,17 +2376,23 @@ of holding a keystroke for 300 ms."
           (tired--size-walk-batch-seconds 0.005)
           (calls 0)
           (most 0)
+          ;; The clock is virtual, because a real `sleep-for' of 3 ms turns
+          ;; into a longer sleep on a loaded machine and the batch then stops
+          ;; after one name.  A read moves this clock 3 ms forward.
+          (clock (float-time))
           (original (symbol-function 'file-attributes)))
       (tired root)
       (let ((sub (expand-file-name "sub" root))
             (job (tired--queue-job 'size (tired--path-key
                                           (expand-file-name "sub" root)))))
         (should job)
-        (cl-letf (((symbol-function 'file-attributes)
+        (cl-letf (((symbol-function 'float-time)
+                   (lambda (&optional _time) clock))
+                  ((symbol-function 'file-attributes)
                    (lambda (&rest args)
                      ;; Stand in for a cold disk or a network file system.
-                     (sleep-for 0.003)
-                     (setq calls (1+ calls)
+                     (setq clock (+ clock 0.003)
+                           calls (1+ calls)
                            most (max most calls))
                      (apply original args))))
           (while (eq :more (tired--size-walk-advance job))
