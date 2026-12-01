@@ -1948,7 +1948,7 @@ the base, and a deeper section adds one indent per extra level."
          (levels nil)
          rows)
     (dolist (section sections)
-      (unless (gethash (tired-section-line section) by-line)
+      (unless (hash-table-contains-p (tired-section-line section) by-line)
         (puthash (tired-section-line section) section by-line)))
     (dolist (section sections)
       (let* ((level (tired-section-level section))
@@ -2044,7 +2044,7 @@ of it.  The caller discards the rows that unwound."
                             ((equal root-key root) directory)
                             (t (concat root-key
                                        (substring directory (length root)))))))
-             (unless (gethash key seen)
+             (unless (hash-table-contains-p key seen)
                (puthash key t seen)
                (dolist (sort-row (tired--sorted-directory-rows directory nil))
                  (let* ((entry (tired-sort-row-entry sort-row))
@@ -2623,7 +2623,7 @@ as well, so a rule that left the list stops after one refresh."
              tired--size-cache)
     (dolist (key stale)
       (remhash key tired--size-cache)
-      (unless (gethash key tired--size-cache-permanent)
+      (unless (hash-table-contains-p key tired--size-cache-permanent)
         (remhash key tired--child-cache)))))
 
 (defun tired--size-window-p ()
@@ -2710,7 +2710,7 @@ whole-directory read then serves every name."
         (puthash name t wanted))
       (dolist (pair (ignore-errors
                       (directory-files-and-attributes directory nil nil t)))
-        (when (gethash (car pair) wanted)
+        (when (hash-table-contains-p (car pair) wanted)
           (push pair pairs)))
       (nreverse pairs))))
 
@@ -2941,7 +2941,7 @@ started after FORCE stays, so one
 refresh never restarts itself.  ENTRY, when non-nil, is the row that
 asked for the walk, so its listing takes ownership of the new one."
   (when (and (or tired-directory-size-walk tired--size-walk-once)
-             (not (gethash key tired--size-cache-permanent))
+             (not (hash-table-contains-p key tired--size-cache-permanent))
              (not (tired--size-skip-p directory entry))
              (or force
                  (not (tired--size-cache-valid-p
@@ -3878,7 +3878,7 @@ a region over the headings of a file reaches that file alone."
             (when (and entry
                        (not (tired--flagged-deletion-p
                              (tired-entry-path entry)))
-                       (not (gethash (tired-entry-path entry) seen)))
+                       (not (hash-table-contains-p (tired-entry-path entry) seen)))
               (puthash (tired-entry-path entry) t seen)
               (push entry entries)))
           (forward-line 1)))
@@ -4249,7 +4249,7 @@ a listing that collapses thousands of chains into a linear pass."
           (puthash directory t wanted)))
       (when (hash-table-p watches)
         (maphash (lambda (directory _descriptor)
-                   (unless (gethash directory wanted)
+                   (unless (hash-table-contains-p directory wanted)
                      (push directory stale)))
                  watches)
         (dolist (directory stale)
@@ -4847,7 +4847,7 @@ next command.  Point stays at the start of the name that it acted on."
       (tired--redraw-at-name)
       (cond
        ((zerop done)
-        (signal (car first-error) (cdr first-error)))
+        (signal first-error))
        ((> failures 0)
         (message "%d of %d rows skipped" failures (+ done failures))))
       done)))
@@ -5249,7 +5249,7 @@ it.  Update the overlays and the mode line afterwards."
       (unless (tired--flagged-deletion-p path)
         (puthash path t toggled)))
     (dolist (path tired--selection)
-      (unless (gethash path toggled)
+      (unless (hash-table-contains-p path toggled)
         (push path selection)))
     (maphash (lambda (path _ignore)
                (unless (and (hash-table-p tired--selection-set)
@@ -5340,7 +5340,7 @@ first.  Point stays on the row that started the command."
                    (equal (or (file-name-extension candidate) "")
                           extension)
                    (not (tired--flagged-deletion-p candidate))
-                   (not (gethash candidate seen)))
+                   (not (hash-table-contains-p candidate seen)))
           (puthash candidate t seen)
           (push candidate paths))))
     (save-excursion

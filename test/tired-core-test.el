@@ -2485,7 +2485,7 @@ holds outlives a refresh and a change inside the subtree."
       (cl-letf (((symbol-function 'file-notify-add-watch)
                  (lambda (directory &rest _)
                    (push directory added)
-                   (list 'fake (cl-incf counter))))
+                   (list 'fake (incf counter))))
                 ((symbol-function 'file-notify-rm-watch) #'ignore))
         (tired root)
         (should-not added)
@@ -2726,14 +2726,14 @@ step costs 0.1 seconds and a test of a budget needs no sleep."
           :key "one"
           :budget 0.15
           :owners (list (current-buffer))
-          :step (lambda (_job) (cl-incf element-steps) :more)))
+          :step (lambda (_job) (incf element-steps) :more)))
         (tired--queue-enqueue
          (tired--job-create
           :kind 'size
           :key "two"
           :budget 0.5
           :owners (list (current-buffer))
-          :step (lambda (_job) (cl-incf size-steps) :more)))
+          :step (lambda (_job) (incf size-steps) :more)))
         (tired--queue-run))
       (should (= 2 element-steps))
       (should (= 5 size-steps))
@@ -2759,7 +2759,7 @@ step costs 0.1 seconds and a test of a budget needs no sleep."
           :key "bound"
           :budget 0.15
           :owners (list (current-buffer))
-          :step (lambda (_job) (cl-incf bound-steps) :more)))
+          :step (lambda (_job) (incf bound-steps) :more)))
         (tired--queue-run))
       (should (= 3 free-steps))
       (should (= 2 bound-steps))
@@ -2776,7 +2776,7 @@ step costs 0.1 seconds and a test of a budget needs no sleep."
           :kind 'size
           :key "one"
           :owners (list (current-buffer))
-          :step (lambda (_job) (cl-incf steps) :more)))
+          :step (lambda (_job) (incf steps) :more)))
         (cl-letf (((symbol-function 'input-pending-p) (lambda () t)))
           (tired--queue-run)))
       (should (= 0 steps))
@@ -4355,7 +4355,7 @@ The header line reports no filter, so the state reads in one place."
       (cl-letf (((symbol-function 'file-notify-add-watch)
                  (lambda (directory _aspects _callback)
                    (push directory added)
-                   (list 'fake (cl-incf counter))))
+                   (list 'fake (incf counter))))
                 ((symbol-function 'file-notify-rm-watch)
                  (lambda (descriptor) (push descriptor removed))))
         (tired root)
@@ -4374,7 +4374,7 @@ The header line reports no filter, so the state reads in one place."
   (tired-test--with-fixture
     (let ((tired-auto-revert t) (removed nil) (counter 0))
       (cl-letf (((symbol-function 'file-notify-add-watch)
-                 (lambda (&rest _) (list 'fake (cl-incf counter))))
+                 (lambda (&rest _) (list 'fake (incf counter))))
                 ((symbol-function 'file-notify-rm-watch)
                  (lambda (descriptor) (push descriptor removed))))
         (let ((buffer (tired root)))
@@ -4481,7 +4481,7 @@ prompt closes, so an event that matures in a minibuffer never drops."
             (scheduled nil))
         (unwind-protect
             (cl-letf (((symbol-function 'tired-refresh)
-                       (lambda () (cl-incf calls)))
+                       (lambda () (incf calls)))
                       ((symbol-function 'run-at-time)
                        (lambda (delay _repeat function &rest arguments)
                          (push (list delay function arguments) scheduled)
@@ -4518,7 +4518,7 @@ prompt closes, so an event that matures in a minibuffer never drops."
                    (push function callbacks)
                    'fake-descriptor))
                 ((symbol-function 'tired--schedule-revert)
-                 (lambda () (cl-incf scheduled))))
+                 (lambda () (incf scheduled))))
         (tired--sync-watches)
         (should callbacks)
         (funcall (car callbacks) '(change created "/tmp/.#alpha.txt"))

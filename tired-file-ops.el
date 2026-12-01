@@ -665,7 +665,7 @@ The copy never calls a shell."
             (when previous
               (setq trashed (delete (assoc previous trashed) trashed))
               (ignore-errors (tired--restore-path previous target)))
-            (signal (car err) (cdr err))))
+            (signal err)))
          (push target created)))
      paths)
     (when created
@@ -732,7 +732,7 @@ command changes the disk.  The move never calls a shell."
             (when previous
               (setq trashed (delete (assoc previous trashed) trashed))
               (ignore-errors (tired--restore-path previous target)))
-            (signal (car err) (cdr err))))
+            (signal err)))
          (push (cons target path) moved)))
      sources)
     (when moved

@@ -862,7 +862,7 @@ mirrors each face into `font-lock-face'."
       (let ((tired-file-handlers
              (list (cons "\\.txt\\'"
                          (lambda (_path)
-                           (cl-incf calls)
+                           (incf calls)
                            '((:label "alpha" :line 1)))))))
         (tired root)
         (tired-file-sections path)
@@ -942,7 +942,7 @@ The redraw passes no force, so the cache key alone decides."
       (let ((tired-file-handlers
              (list (cons "\\.txt\\'"
                          (lambda (_path)
-                           (cl-incf calls)
+                           (incf calls)
                            '((:label "alpha" :line 1)))))))
         (tired root)
         (tired-file-sections path)
