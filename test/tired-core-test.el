@@ -1761,6 +1761,20 @@ the last digit of `4755' lines up with `755'."
     (should (equal (file-size-human-readable 3)
                    (tired--size-cell (tired-test--entry "alpha.txt"))))))
 
+(ert-deftest tired-size-cell-stays-empty-for-a-symbolic-link ()
+  "A symlink shows no size, because its byte count is the target text.
+The file system reports the length of the target string, so the column
+would state a number that reads like the size of the target."
+  (tired-test--with-fixture
+    (tired root)
+    (should (equal "" (tired--size-cell (tired-test--entry "link"))))
+    (should (equal "" (tired--size-cell
+                       (tired--entry-create :name "dir-link"
+                                            :type 'symlink
+                                            :size 14
+                                            :link "/usr/share/doc"))))
+    (should (equal "" (aref (tired--row (tired-test--entry "link") 0) 1)))))
+
 (ert-deftest tired-size-cell-skips-a-remote-directory ()
   "A remote directory shows no total, because the walk would cross the network."
   (tired-test--with-fixture

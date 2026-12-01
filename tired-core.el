@@ -1294,15 +1294,18 @@ before every real extension."
 
 (defun tired--shown-size (entry)
   "Return the byte count that the size column shows for ENTRY, or nil.
-A file shows its own size.  A directory shows the total of its
-subtree when `tired-directory-size' holds and the memo table holds a
-total.  A total that the memo table holds shows even while
-`tired-directory-size-walk' is nil, because reading it costs no
+A file shows its own size.  A symbolic link shows nothing, because
+`file-attribute-size' reads the length of its target text and never
+the size of the file that the target names.  A directory shows the
+total of its subtree when `tired-directory-size' holds and the memo
+table holds a total.  A total that the memo table holds shows even
+while `tired-directory-size-walk' is nil, because reading it costs no
 walk, although the setter of that option empties the table.
 A remote directory, a directory that
 `tired-directory-size-exclude' names and a walk that the idle queue
 has not finished show nothing, so the value stays nil."
   (cond
+   ((eq (tired-entry-type entry) 'symlink) nil)
    ((not (tired-entry-dirp entry)) (or (tired-entry-size entry) 0))
    ((not tired-directory-size) nil)
    ((tired--size-skip-p (tired-entry-path entry) entry) nil)
@@ -1432,7 +1435,9 @@ name shares one empty extension, so the name alone decides.  The
 elements value comes from `tired--elements-show', so the order
 follows the number that the column prints, and a row without a count
 stays nil.  The mode value holds the permission bits as an integer,
-so a `755' row lists before a `1000' row."
+so a `755' row lists before a `1000' row.  A size that the column
+leaves empty falls back to the byte count of the row itself, so a
+symbolic link and a directory without a total keep a defined place."
   (pcase tired--sort-key
     ('name (if tired-sort-by-extension
                (tired--sort-extension entry)

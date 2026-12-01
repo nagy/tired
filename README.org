@@ -643,7 +643,10 @@ of every regular file under the directory, computed recursively:
 #+end_src
 
 Symbolic links stay unfollowed, so a link cycle cannot loop and a
-large tree outside the listing does not inflate a size.  A remote
+large tree outside the listing does not inflate a size.  A symlink
+row keeps the size cell empty, because the byte count that the file
+system reports for a link states the length of its target text and
+never the size of the file that the target names.  A remote
 directory keeps the column empty, because the walk would cost one
 network round trip per file.  Hidden files count.
 
