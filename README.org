@@ -1,94 +1,181 @@
-#+title: tired.el - Tabulated list directory editor
+#+title: tired.el - a tree-oriented Emacs directory editor
 #+author: Daniel Nagy
 #+language: en
 
-Tired shows a directory as a =tabulated-list-mode= buffer.  It reads
-entries with =directory-files= and =file-attributes=.  It never parses
-the output of =ls -l=.  Requires Emacs 31.1 or later.
+Tired is a tree-oriented directory editor for Emacs.  It combines
+Dired-like file operations with expandable directory trees and
+structured outlines of files.  A listing can show Org headings, Emacs
+Lisp forms, Rust, Python and Go definitions, SQLite tables, Parquet
+schemas, tar members, and more, next to the files that hold them.
 
-* Features
+Tired requires Emacs 31.1 or later.
 
-- Column listing with name, size, modification time and permission mode
-- Mode column in octal, such as =755=, aligned right, or the long
-  =drwxr-xr-x= form on request, dimmed when the bits match the entry
-  type
-- Modification time column colored by `tired-date', which inherits
-  `org-date', and `tired-short-date' prints the stamp as ten digits
-- Size column colored by `tired-file-size', which inherits `default'
-- Directory slash colored by `tired-directory-suffix-face', which
-  inherits `parenthesis'
-- Name column fits the longest entry, clamped to the window width.  The
-  window that renders the listing decides that width, and a second
-  window of another size keeps the column stable
-- Directories first, then sort by name, size, modification time,
-  elements or mode
-- `tired-group-directories' keeps that directory group, and nil
-  interleaves directories and files
-- The name sort groups files by extension, as `ls -X` does, and
-  `tired-sort-by-extension' turns the grouping off
-- `tired-sort-states' lists the sort states that `s` cycles, a numeric
-  prefix selects one by position, and `mode-asc' joins the list on
-  request
-- Insert subdirectories as nested, indented sections
-- Fill the window with the tree on open, one depth level at a time,
-  through `tired-expand-all-if-fits', which starts on, and report a
-  cut tree in the mode line
-- Expand a file into sections: org headings, Emacs Lisp top-level
-  forms, Rust items, Python defs and classes, and Markdown headings
-  through tree-sitter, SQLite tables and columns through the
-  built-in sqlite support, the schema of a Parquet footer, and the
-  placed symbols of a KiCad schematic
-- Expand a Cargo manifest into its =features=, =dependencies=,
-  =dev-dependencies= and =build-dependencies= tables
-- Name completion over the whole subtree, including directories
-- Transient selection that file commands act on
-- Range selection through the Emacs region, with shift motion and mouse drag
-- Mouse support: one click selects a row, a double click toggles it, the
-  middle button opens it in another window
-- Copy, move, delete, mkdir and touch without a confirmation question
-- Delayed deletion: =D= flags the targets with `tired-flagged-deletion'
-  and a countdown removes exactly the flagged rows
-- Rename the row at point, with the old name prefilled
-- Edit every name in place, the way =wdired= does, and commit the
-  whole listing with =C-c C-c=
-- Delete and replaced targets go to a session trash, so undo restores them
-  and redo removes them again
-- Live name filter, dotfile toggle and regexp-hidden toggle
-- Regexp rules that hide entries, with a mode line count
-- Automatic refresh on directory changes, debounced
-- Single-child directory chains collapse into their last entry
-- Optional recursive size of a directory
-- Elements column that counts the children of a directory, the items of
-  a JSON array or object, the top-level Markdown headings, the
-  uncommented rows of a CSV file, the row count of a Parquet footer, or
-  the top-level sections of any file with a handler, filled in the idle
-  state through a hook that the user extends
-- Optional evil bindings in =tired-evil.el=, with the evil motions kept
-- Visit a file literally with =M-f=, so Emacs decodes no text and
-  converts no line ending
-- Native Elisp listing, no external process
-- A `thing-at-point' provider for `filename' and `existing-filename',
-  confined to the name column, so `embark' and any tool that reads
-  the thing gets the exact path, with one chain component at a time on
-  a collapsed row
+* Highlights
 
-* Usage
+- Expand directories in place, one level at a time, and collapse a
+  single-child directory chain into one row
+- Expand a file into a navigable outline: Org, Emacs Lisp, Rust,
+  Python, Go, Markdown, Cargo, SQLite, Parquet, KiCad schematics and
+  tar archives
+- Select files, act on the region, and copy, move, rename, delete,
+  create or edit names without a confirmation prompt
+- Delay deletion, keep removed and replaced paths in a session trash,
+  and undo or redo a file operation
+- Sort, filter, narrow, and read recursive directory sizes and element
+  counts in idle time
+- Refresh on directory changes, use the mouse and the menu bar, and
+  add optional Evil, Embark and Magit integration
+- Export the visible listing as CSV, aligned text or =rclone lsjson=
+  JSON
+
+* Installation
+
+Tired has no required Elisp dependencies.  Install it from the
+repository with =package-vc=:
 
 #+begin_src elisp
+  (package-vc-install
+   '(tired :url "https://github.com/nagy/tired"))
+#+end_src
+
+For a checkout, put the directory on =load-path= and load the entry
+point:
+
+#+begin_src elisp
+  (add-to-list 'load-path "/path/to/tired/")
   (require 'tired)
+#+end_src
+
+Some features use an optional program or library:
+
+| Feature                         | Requirement                          |
+|---------------------------------+--------------------------------------|
+| Evil bindings                   | =evil=                               |
+| Rust, Python, Go and Markdown   | The matching tree-sitter grammar     |
+| Cargo sections                  | The TOML tree-sitter grammar         |
+| SQLite sections                 | Emacs built with SQLite support      |
+| =tired-magit-status=            | =magit=                              |
+| Reading a =.tar.zst= archive    | =zstd= on =exec-path=                |
+
+A missing tree-sitter grammar leaves the file row plain.  The rest of
+the listing stays available.
+
+* Quick start
+
+Run =M-x tired RET=, choose a directory, and the listing opens.  A
+Lisp caller uses the same entry point:
+
+#+begin_src elisp
   (tired "~/")
 #+end_src
 
-Interactive entry point: =M-x tired=.  It reads a directory and opens
-the listing, in the manner of =M-x dired=.  =M-x tired-other-window=
-does the same in another window.  =tired-noselect= returns the buffer
-without showing it, the way =dired-noselect= does.
+A two-minute tour:
 
-=tired= hands its window choice to `display-buffer'.
+1. Move with =n= and =p=.  Press =TAB= on a directory to insert its
+   children, and =TAB= again to remove them.  Press =^= to open the
+   parent directory.
+2. Press =TAB= on an Org, Emacs Lisp, source, SQLite or archive file
+   to show its sections.  The rows below are an example, not a
+   separate outline buffer:
+
+   #+begin_src text
+     notes.org
+       Intro
+         Detail
+       Plans
+     code.el
+       defvar code-x
+       defun code-foo
+   #+end_src
+
+   =RET= visits the row at point.  On an Org heading it also narrows
+   the visited buffer to that subtree.
+3. Press =SPC= to select a row and move down.  Then =c= copies, =m=
+   moves and =D= deletes.  =t= toggles every visible row, =f= filters
+   the listing, and =N= narrows it to the selection.
+4. Press =s= to cycle the sort order, =g= to refresh, and =q= to
+   leave the listing.
+
+File commands do not ask for confirmation.  By default =D= waits
+=tired-delete-delay= seconds, which is 3, and =U= cancels the pending
+flags.  Removed and replaced paths go to a session trash, and =M-x
+tired-undo= reverses the last file operation.  Set
+=tired-delete-delay= to nil when =D= should act at once.
+
+Loading =tired= changes nothing global.  The optional
+=tired-find-file-mode= makes =find-file= open a directory in Tired
+instead of Dired.
+
+* Essential keys
+
+| Key         | Action                                             |
+|-------------+----------------------------------------------------|
+| =RET= / =o= | Visit the row, or every selected file; =o= uses another window |
+| =^=         | Open the parent directory                          |
+| =n= / =p=   | Move to the next or previous row                   |
+| =TAB=       | Insert or remove children, expand a file, or fold a section |
+| =M-i=       | Remove the inserted children of the directory      |
+| =SPC=       | Toggle the selection of the row and move down      |
+| =M-SPC=     | Toggle the selection of the row without moving     |
+| =t= / =U=   | Toggle every visible row / clear selection and flags |
+| =f= / =F=   | Set a live filter / clear it                       |
+| =s= / =S=   | Cycle the sort order forward / backward            |
+| =N=         | Narrow to the selection, or widen again            |
+| =c= / =m=   | Copy / move the targets                            |
+| =R=         | Rename the row at point                            |
+| =D=         | Delete the targets, with a delay by default        |
+| =!=        | Run a shell command on the targets                 |
+| =+= / =M-t= | Create a directory / create or touch a file        |
+| =w= / =y=   | Copy the path / copy the name, then the full path  |
+| =g= / =q=   | Refresh / leave the listing                        |
+
+The table lists the default non-Evil bindings.  Evil keeps its motions
+and adds its own bindings, described in [[*Evil][Evil]].
+
+The =Tired= menu on the menu bar mirrors the key map.  An entry greys
+out when the row at point cannot take it, and =tired-toggle-dotfiles=,
+=tired-toggle-hidden=, =tired-toggle-auto-revert= and
+=tired-toggle-collapse= show a checkmark while on.  Terminal Emacs
+reaches the menu through =F10= or =M-`=.  The full key list lives in
+=tired-mode-map= and in the buffer itself: type =C-h m= to read every
+key, or =C-h k= to explain one key.
+
+* Reference manual
+
+The reference is grouped by task:
+
+- [[*Opening and navigating][Opening and navigating]]
+- [[*Selection and view][Selection and view]]
+- [[*File commands][File commands]]
+- [[*Sizes, counts, and caches][Sizes, counts, and caches]]
+- [[*Directory display][Directory display]]
+- [[*File sections and export][File sections and export]]
+- [[*Integrations and extension points][Integrations and extension points]]
+- [[*Contributing][Contributing]]
+
+** Opening and navigating
+
+*** Opening a listing and placing its window
+
+=M-x tired= reads a directory and opens the listing, in the manner of
+=M-x dired=.  The directory prompt completes over the whole subtree,
+including directories.  =M-x tired-other-window= opens the listing in
+another window.  =tired-noselect= returns the buffer without showing
+it, the way =dired-noselect= does.  A Lisp caller passes the directory
+to the same command:
+
+#+begin_src elisp
+  (tired "~/")
+#+end_src
+
+=M-f= visits the file at point literally.  Emacs then decodes no text
+and converts no line ending, which suits a binary file.
+
+=tired= hands its window choice to =display-buffer=.
 =tired-display-buffer-action= holds that action.  The value takes the
-form that `display-buffer' accepts, so a user decides where the
+form that =display-buffer= accepts, so a user decides where the
 listing lands.  Keep the value a list.  A bare function symbol does
-not work: `display-buffer' reads a value that is not a cons cell as
+not work: =display-buffer= reads a value that is not a cons cell as
 the old request for another window, so the listing lands in the
 wrong window.
 
@@ -96,7 +183,7 @@ wrong window.
 =dired-other-window= does, and =o= opens a directory row the same
 way.  When the window must split, the options
 =split-height-threshold= and =split-width-threshold= decide the
-direction.  A `display-buffer-alist' rule that matches the buffer
+direction.  A =display-buffer-alist= rule that matches the buffer
 name still wins, so a user keeps control of the window choice.
 
 #+begin_src elisp
@@ -119,14 +206,15 @@ fallback.
   (tired-find-file-mode 1)  ; find-file opens directories in Tired
 #+end_src
 
-* Jumping and bookmarks
+*** Jumping, bookmarks, and projects
 
 =M-x tired-jump= visits the directory of the current buffer.  From a
 Tired buffer it opens the parent directory and puts point on the
 directory that was shown.  From a buffer without a visited file it uses
 =default-directory=.  The row of the buffer that you left goes to the
-middle of the window, so the jump lands on it and not near an edge.  The mode map remaps =dired-jump=, so =C-x C-j=
-reaches =tired-jump= in a Tired buffer and =dired-jump= elsewhere.
+middle of the window, so the jump lands on it and not near an edge.
+The mode map remaps =dired-jump=, so =C-x C-j= reaches =tired-jump=
+in a Tired buffer and =dired-jump= elsewhere.
 
 =M-x tired-project= opens the root of the current project, the way
 =M-x project-dired= opens it in Dired.  When the current directory
@@ -144,38 +232,6 @@ takes the context menu and the =Tired= menu, and no key.  Magit stays
 optional: the command signals a user error while =magit-status= is
 unbound.
 
-* Running a command at point
-
-Two functions and one accessor let another command use the row at
-point.  =tired-directory-at-point= answers the row directory, and
-=tired-path-at-point= answers the file itself.
-
-#+begin_src elisp
-  (tired-directory-at-point)  ; "/home/me/src/foo/"
-  (tired-path-at-point)       ; "/home/me/src/foo/a.txt"
-#+end_src
-
-=tired-with-directory-at-point= calls a function with
-=default-directory= set to the row.  Most commands read that variable,
-so a private command needs three lines and no code in =tired=.
-
-#+begin_src elisp
-  (defun my-magit-here ()
-    (interactive)
-    (tired-with-directory-at-point #'magit-status))
-
-  (with-eval-after-load 'tired
-    (define-key tired-mode-map (kbd "G") #'my-magit-here))
-#+end_src
-
-=tired-run-at-point= wraps that pattern as one interactive command.  It
-asks for a command and runs it in the row directory.
-
-#+begin_src elisp
-  (with-eval-after-load 'tired
-    (define-key tired-mode-map (kbd "C-c g") #'tired-run-at-point))
-#+end_src
-
 =tired-mode= sets =bookmark-make-record-function=, so =M-x bookmark-set=
 records a directory buffer and =M-x bookmark-jump= restores it.
 
@@ -184,19 +240,9 @@ list.  The buffer visits a directory, so the directory counts as an
 opened file and =recentf-open-files= offers it.  A session without
 =recentf-mode= leaves the list alone.
 
-* Key bindings
+** Selection and view
 
-The same commands sit in a =Tired= menu on the menu bar, so a reader
-without the key map still finds them.  An entry greys out when the
-row at point cannot take it, and =tired-toggle-dotfiles=,
-=tired-toggle-hidden=, =tired-toggle-auto-revert= and
-=tired-toggle-collapse= show a checkmark while on.  Terminal Emacs
-reaches the menu through =F10= or =M-`=.
-
-The full list lives in =tired-mode-map=, so the source never drifts
-from this page.  Type =C-h m= in a listing, or =M-x
-describe-keymap RET tired-mode-map RET=, to read every key with its
-command name and docstring.  =C-h k= explains one key.
+*** Selection, regions, and filtering
 
 The selection is transient.  It belongs to the buffer and it is pruned
 when entries leave the disk.  A collapsed chain row keeps its
@@ -213,11 +259,11 @@ every visible file that shares the extension of
 the row at point, and point stays on that row.  A second extension
 joins the first, so =%= on a =.el= file and then on a =.org= file
 selects both groups.  A directory stays out.  A selected row takes
-`tired-selected-face', which inherits `dired-marked', so a Dired theme
+=tired-selected-face=, which inherits =dired-marked=, so a Dired theme
 colors a selection the way it colors a mark.
 
 A row that waits for a delayed deletion takes
-`tired-flagged-deletion', which inherits `dired-flagged'.  A flagged
+=tired-flagged-deletion=, which inherits =dired-flagged=.  A flagged
 row never joins the selection: =D= moves its targets out of the
 selection, =SPC= on a flagged row drops the flag instead of selecting
 the row, and =t= and =%= skip it.  The two sets stay apart, so a copy
@@ -279,10 +325,10 @@ nothing, because a walk over the network costs one round trip per
 file.  A directory that matches =tired-directory-size-exclude= adds
 nothing either.  A region reports the same size.
 
-* Sorting
+*** Sorting
 
 =s= moves to the next sort state.  The key walks
-`tired-sort-states' and wraps around at the end.  A numeric prefix
+=tired-sort-states= and wraps around at the end.  A numeric prefix
 selects a state by its position in the list, so =M-3 s= selects the
 third state.  A negative prefix moves back that many states, so
 =M-- s= selects the previous state.  The =S= key takes back one
@@ -296,6 +342,18 @@ it leaves the mode column out:
           elements-asc elements-desc modified-asc modified-desc))
 #+end_src
 
+The name sort groups files by extension, as =ls -X= does, and then
+compares the names.  Set =tired-sort-by-extension= to nil to compare
+the whole names instead.
+
+Directories come first on every column.  Set
+=tired-group-directories= to nil to interleave directories and files,
+the way =dired= sorts by time:
+
+#+begin_src elisp
+  (setq tired-group-directories nil)
+#+end_src
+
 Add =mode-asc= and =mode-desc= to cycle that column too, or drop a
 state that you never use.  A column that the list leaves out, such
 as mode, gives way to the first state forward and to the last state
@@ -307,7 +365,7 @@ A mode sort compares the octal permission bits, so =755= lists before
 =1000= and =4755= lists after both.  The sort value comes from
 =tired--mode-octal=, the same function that fills the short cell.
 
-* Mouse
+*** Mouse
 
 The help text of a row names the two mouse commands.  The indent of a
 nested row and the space beside the columns carry it too.  The
@@ -346,80 +404,17 @@ sorter of =tabulated-list=.  The listing reads
         tabulated-list-gui-sort-indicator-desc ?↓)
 #+end_src
 
-Directories come first on every column.  Set
-`tired-group-directories' to nil to interleave directories and
-files, the way =dired= sorts by time:
-
-#+begin_src elisp
-  (setq tired-group-directories nil)
-#+end_src
-
-With `context-menu-mode' on, =mouse-3= on a row opens the Emacs
+With =context-menu-mode= on, =mouse-3= on a row opens the Emacs
 context menu with the Tired commands at the end: visit, visit in
 another window, insert, toggle the subtree, expand sections, rename,
 copy the name, copy, move, delete and refresh.  The commands act on
 the clicked row, not on the row that held point before the click.
-=tired-mode= adds its function to `context-menu-functions' in the
+=tired-mode= adds its function to =context-menu-functions= in the
 buffer, so a listing elsewhere keeps the plain menu.
 
-* Evil
+** File commands
 
-The package ships evil bindings in a separate file, so the main
-package needs no evil.  The bindings turn on by themselves: loading
-`tired' first or loading evil first both work, so a plain evil user
-needs no extra call.
-
-#+begin_src elisp
-  (require 'tired-evil)
-  (tired-evil-mode 1)
-#+end_src
-
-The two lines above repeat the automatic setup.  Run them when the
-automatic call was turned off or the mode stopped.
-
-Evil needs them.  Evil keeps its state maps in
-`emulation-mode-map-alists', and Emacs checks that list before the
-major mode map.  Without the evil bindings, `evil-ret' takes =RET=
-and moves down one line, and the same shadowing hits every Tired
-key.
-
-The bindings leave the evil motions alone.  =j=, =k=, =gg=,
-=C-d=, =C-u=, =n= and =N= keep their meaning, and =j= and =k=
-stop on the name of the row, as =n= and =p= do without evil.  Every
-Tired command gets a direct key.  =G= reaches =tired-goto-last-entry=,
-because the plain motion stops on the empty line below the listing.
-The replace key, =r=, renames the row at point, because
-=evil-replace= has no meaning in a listing.  =R= keeps
-=tired-move=.
-
-The character =↓= cycles the sort states.  Evil keeps its line
-motion on the arrow keys themselves, so =j= and =k= stay line
-motions.  Type the character with =C-x 8 RET 2193= for =DOWNWARDS
-ARROW=.  The =>= key keeps its evil shift command, and =M-- s=
-selects the previous state instead.  The plain listing carries the
-sort cycling on =s= and =>=, and =S= takes back one state.
-
-The key tables are =tired-evil-keys= for normal state and
-=tired-evil-visual-keys= for visual state.  =M-x describe-keymap RET
-tired-evil-local-mode-map RET=, or =C-h m= in a listing with evil
-active, shows the bindings that a buffer really carries.
-
-Visual state keeps its text objects.  The keys that act on files stay
-bound there, so =V= followed by a motion and =D= deletes the range,
-because the region already feeds every file command.  A visual range
-grows one row per =j= or =k=, and the row at point joins it, so =V=
-and two motions cover three rows.  A command that reads the region
-takes no row below the range, because =tired-evil-mode= keeps point
-on the last selected row.  =tired-evil-mode= adds and removes
-the keys for every Tired buffer, existing or new.
-
-Evil keeps its own mouse handling.  =down-mouse-1= runs
-=evil-mouse-drag-region=, so a drag makes a visual selection and a
-double click selects text at the pointer.  Normal state keeps the
-middle button on the Tired command, because a read-only listing has
-nothing to paste.  Use =TAB= to toggle a row.
-
-* File operations
+*** File operations
 
 =c= copies the targets into a directory.  =m= moves them.  With one
 target, =m= reads the destination as a new full path, so a rename
@@ -452,8 +447,8 @@ the next section covers it.
 
 By default =D= waits.  =tired-delete-delay= holds 3 seconds.  A
 positive value moves the targets out of the selection into the
-deletion flag set, paints each row with `tired-flagged-deletion',
-which inherits `dired-flagged', and starts a countdown of that many
+deletion flag set, paints each row with =tired-flagged-deletion=,
+which inherits =dired-flagged=, and starts a countdown of that many
 seconds.  Every change of the selection starts the countdown again
 from zero, so a user who keeps working pushes the removal back.  After
 a flag, point moves down to the next row that waits for no deletion,
@@ -576,7 +571,7 @@ because the normal state map binds every row key ahead of the edit
 key map.  =C-c C-c= and =C-c C-k= work in the insert state, and a
 finished edit returns to the normal state.
 
-* Shell commands
+*** Shell commands
 
 =!= runs a shell command on the targets, the way
 =dired-do-shell-command= does.  The command names each target relative
@@ -632,7 +627,9 @@ The shell owns the result, so =M-x tired-undo= cannot reverse this
 command.  =!= clears the selection and the region, like every other
 command that acts on targets.
 
-* Directory sizes
+** Sizes, counts, and caches
+
+*** Directory sizes
 
 The size column stays empty for a directory by default.  Set
 =tired-directory-size= to a non-nil value and the column shows the sum
@@ -756,7 +753,7 @@ listing keeps its place, and a walk that two listings share keeps
 every owner, so one listing's refresh never empties another listing's
 size column.
 
-* Elements
+*** Elements
 
 The =Elements= column sits between =Size= and =Modified=.  It counts the
 items that a row holds:
@@ -889,8 +886,8 @@ a number.  A step keeps its own state, reads one chunk, and returns
 =:more= or =:done=.  The job carries the count that the last step
 found.  =tired--elements-job-create= builds one.
 
-M-x tired-elements-clear-cache drops the whole cache and queues every
-shown row again.  The command has no key and no menu entry:
+=M-x tired-elements-clear-cache= drops the whole cache and queues
+every shown row again.  The command has no key and no menu entry:
 
 #+begin_src elisp
   (tired-elements-clear-cache)
@@ -901,7 +898,7 @@ The column also sorts.  =elements-asc= and =elements-desc= belong to
 whose count is still pending sorts last in both directions, and the
 listing keeps point on its row when the number arrives.
 
-* Permanent caches
+*** Permanent caches
 
 A directory whose content never changes costs a walk and a read that
 it never needs again.  A Nix store path, an IPFS mount point and a
@@ -961,24 +958,24 @@ that a build rewrote keeps the old size until =M-x tired-clear-caches=
 runs.  The table holds one row per file that a walk reached, for the
 session, so set the value to =nil= on a small machine.
 
-M-x tired-refresh re-reads a listing, and M-x tired-clear-caches
-empties every cache, the windowed ones, the permanent ones and the
-parsed sections of every Tired buffer.
-A refresh first compares the modification time and the size of every
-directory that the listing reads, of every level of a single-child
-chain and of every expanded file.  A directory stamp moves only when
-a child arrives or leaves, so a listing whose stamps all match still
-reads its entry tables, because a write to an existing file changes
-its own size and time alone.  A listing whose entries also match
-sorts no row and prints nothing again, and the size walks alone run,
-so a total that the disk changed below an unchanged directory still
-lands.  Set =tired-refresh-keeps-an-unchanged-listing= to =nil= to
-sort and reprint on every =g=:
+=M-x tired-refresh= re-reads a listing.  A refresh first compares the
+modification time and the size of every directory that the listing
+reads, of every level of a single-child chain and of every expanded
+file.  A directory stamp moves only when a child arrives or leaves,
+so a listing whose stamps all match still reads its entry tables,
+because a write to an existing file changes its own size and time
+alone.  A listing whose entries also match sorts no row and prints
+nothing again, and the size walks alone run, so a total that the disk
+changed below an unchanged directory still lands.  Set
+=tired-refresh-keeps-an-unchanged-listing= to =nil= to sort and
+reprint on every =g=:
 
 #+begin_src elisp
   (setq tired-refresh-keeps-an-unchanged-listing t)
 #+end_src
-  The
+
+=M-x tired-clear-caches= empties every cache: the windowed ones, the
+permanent ones and the parsed sections of every Tired buffer.  The
 command has no key and no menu entry:
 
 #+begin_src elisp
@@ -995,7 +992,9 @@ the same rules.
 A change of =tired-persistent-directories= empties the permanent tables
 at the next refresh, so a rule that left the list stops after one =g=.
 
-* Hidden entries
+** Directory display
+
+*** Hidden entries
 
 Set =tired-hidden-regexps= to a list of regexps that remove entries
 from the listing.  Each regexp matches the entry name:
@@ -1020,7 +1019,7 @@ at each level.  Press =~=, or run =M-x tired-toggle-hidden=, to show
 the hidden entries and to hide them again.  The mode line then reads
 `[2 hidden shown]'.
 
-* Mode column
+*** Mode column
 
 =tired-short-mode= starts on, so the Mode column prints the permission
 bits in octal.  A row then reads =755= instead of =drwxr-xr-x=, and
@@ -1032,7 +1031,7 @@ A symbolic link prints the same way, so =lrwxrwxrwx= reads =777=.
 The name face and the arrow tell a link apart from a file.
 
 A cell that holds the bits its entry type expects dims in
-`tired-ignored-face': =644= for a regular file, =755= for a
+=tired-ignored-face=: =644= for a regular file, =755= for a
 directory and =777= for a symbolic link.  Any other permission set
 keeps the plain face, so a group write bit, an executable file or a
 set-user-ID file stands out from the rest of the column.  The dim
@@ -1048,22 +1047,22 @@ A file with a mode string that holds fewer than ten characters prints
 that string as it stands, so a row from another file system or from a
 hand-built entry keeps its text.
 
-* Modified column
+*** Modified column
 
-The Modified column prints `tired-date-format', which starts as
+The Modified column prints =tired-date-format=, which starts as
 =%Y-%m-%d %H:%M=, so a row reads =2026-11-28 13:09=.  The column
 takes the width of the stamp, so a longer format widens it and the
 Mode column keeps its place.
 
 =tired-short-date= starts off.  Set it to t and the column prints the
 ten digits of =%y%m%d%H%M=, so the same row reads =2611281309=.  The
-six date digits add `tired-date-day', which inherits =bold=, over
-`tired-date', and the time keeps `tired-date' alone.  The option wins
-over `tired-date-format'.
+six date digits add =tired-date-day=, which inherits =bold=, over
+=tired-date=, and the time keeps =tired-date= alone.  The option wins
+over =tired-date-format=.
 
 The short form takes ten places and the default long form sixteen, so
 the name column gains room for six more.  The CSV and text exports
-keep `tired-date-format' either way, and the listing takes the option
+keep =tired-date-format= either way, and the listing takes the option
 at its next redraw.
 
 #+begin_src elisp
@@ -1074,14 +1073,18 @@ at its next redraw.
 reasons for the option, its precedence over =tired-date-format= and the
 width that follows the stamp.
 
-* Name colors
+*** Name column and colors
 
-A name takes its face from the matching Dired face: `dired-directory',
-`dired-symlink', `dired-broken-symlink', `dired-special' and
-`dired-ignored'.  A Dired theme setting therefore reaches a Tired row
+The name column fits the longest entry, clamped to the window width.
+The window that renders the listing decides that width, and a second
+window of another size keeps the column stable.
+
+A name takes its face from the matching Dired face: =dired-directory=,
+=dired-symlink=, =dired-broken-symlink=, =dired-special= and
+=dired-ignored=.  A Dired theme setting therefore reaches a Tired row
 without further work.
 
-An empty directory takes `dired-ignored' as well.  A directory counts
+An empty directory takes =dired-ignored= as well.  A directory counts
 as empty when its subtree holds no byte, so a directory that holds
 only empty files dims too.  The slash of the row follows the name.
 The mark needs no =tired-directory-size=, because the name reads the
@@ -1157,7 +1160,7 @@ link takes no write face, because the Dired rule reads a =-= or a
 =d= in the first place.  This face needs the long form, so
 =tired-short-mode= nil.
 
-The mode column dims in `tired-ignored-face' when the bits match the
+The mode column dims in =tired-ignored-face= when the bits match the
 expectation of the entry type, so the unusual rows keep the plain
 face.  The dim holds in both forms.  It covers the whole cell, so a
 matching row paints no write face.
@@ -1179,7 +1182,7 @@ logical type and the =STRUCT= of a group take
 =tired-parquet-type-face=, and the words =REQUIRED=, =OPTIONAL=,
 =REPEATED= and =id== take =tired-parquet-constraint-face=.
 
-* Symlink target shorthand
+*** Symlink target shorthand
 
 The text after the arrow of a symbolic link can grow long, because a
 package manager or a build tool puts a long store path there.  Set
@@ -1203,16 +1206,16 @@ path, so open, rename, copy, move and export keep the true target.
 The name column measures the shortened text, so a listing with many
 links gains a narrow column.
 
-* Single-child collapse
+*** Single-child collapse
 
 A chain of single-entry directories collapses into one row for its
-last entry.  A file at the end gives `sub/deep/leaf.txt' in place of
-the `sub' row.  A directory at the end gives `docs/adr/' when `docs'
-holds only `adr', so a branch one level down loses no row.  Every
+last entry.  A file at the end gives =sub/deep/leaf.txt= in place of
+the =sub= row.  A directory at the end gives =docs/adr/= when =docs=
+holds only =adr=, so a branch one level down loses no row.  Every
 listed directory is inspected when the listing first reads it.  The
 chain stops at the first branch, so a directory with two entries ends
 the chain, and an empty directory ends it as well.  A hidden name
-ends the chain before the hidden row, so `tired-hidden-regexps' and
+ends the chain before the hidden row, so =tired-hidden-regexps= and
 the dotfile toggle keep their reach.  A remote directory keeps its
 own row, because the walk reads one directory per level and a remote
 read costs a network round trip.  The row carries the network state
@@ -1229,19 +1232,19 @@ because the leaf name must not regroup the row.  =RET= opens a file
 leaf, and opens a Tired buffer for a directory leaf.  =w= copies
 the real path.  The directory components of the row name take the
 directory face, and the last component takes the face that its own
-row would take, so `tools/file.el' shows a colored `tools/' and a
-plain `file.el'.  =C= toggles collapse for the current buffer.
+row would take, so =tools/file.el= shows a colored =tools/= and a
+plain =file.el=.  =C= toggles collapse for the current buffer.
 Inserted sections collapse as well; =C= off shows the real rows.  A
 collapsed row still expands its file sections, so =TAB= on a deep
 single file shows the sections of that file below the collapsed row.
 =TAB= on a directory leaf shows its children, indented below the row.
 
-* Automatic refresh
+*** Automatic refresh
 
 The listing refreshes itself when a shown directory changes.  The
 root directory, every inserted section and every skipped chain level
 get a file notification watch.  Events coalesce for
-`tired-auto-revert-delay' seconds, so a build writing many files
+=tired-auto-revert-delay= seconds, so a build writing many files
 causes one refresh.  A new sibling in a skipped level breaks its
 chain, so that watch matters.  Emacs lock files do not trigger a
 refresh, and an open minibuffer postpones the refresh, which runs as
@@ -1255,7 +1258,7 @@ name, so =g= fills the rows again once the directory comes back.
 Remote directories stay unwatched by default.  Every remote
 notification costs a network round trip, and some TRAMP methods
 refuse a watch.  The buffer therefore needs both
-`tired-auto-revert' and `tired-auto-revert-remote' before it
+=tired-auto-revert= and =tired-auto-revert-remote= before it
 watches a remote path.  =A= reports the state that the buffer really
 reaches.  Without a working backend, the watches fail silently and
 =g= remains available.
@@ -1264,7 +1267,7 @@ reaches.  Without a working backend, the watches fail silently and
   (setq tired-auto-revert-remote t)  ; watch remote listings too
 #+end_src
 
-* Inserted directories
+*** Inserted directories
 
 Press =TAB= on a directory to show its children as a section.
 Children follow the parent row and indent by two spaces per level.
@@ -1281,7 +1284,7 @@ suffix, so the children rows appear below a symlink row.  The listing
 never descends through a symlink twice, so a link back to a directory
 that already appears in the listing shows no children.
 
-When `tired-expand-all-if-fits' holds, which it does by default, the
+When =tired-expand-all-if-fits= holds, which it does by default, the
 listing fills the window with the tree as soon as a window shows it.
 The fill goes one depth level at a time: every directory row of the
 first level inserts its children, and then every row of the next
@@ -1291,18 +1294,20 @@ insert, so the screen never scrolls unless the user asks.  A listing
 that holds a prefix of the tree shows =[tree cut]= in the mode line,
 because a collapsed row of a cut tree reads like a collapsed row of a
 small tree.  The check divides the body pixels by one default line and
-then measures the printed rows, so the font, a `line-spacing' value and
+then measures the printed rows, so the font, a =line-spacing= value and
 a tall face all count.  A face that still stands taller drops rows
 from the tail of the fill.  The fill reads a directory only until the
 row budget runs out, so a large tree costs at most one window of
 reads.  These directories stay collapsed: a remote directory, a
 directory that fails to read, and a directory that
-`tired-hidden-regexps' or `tired-hide-dotfiles' matches.  A hidden
+=tired-hidden-regexps= or =tired-hide-dotfiles= matches.  A hidden
 directory still shows its row, and =TAB= still expands it by hand.  The
 attempt runs once per buffer, so a collapse that the user makes later
 stays in place.
 
-* File sections
+** File sections and export
+
+*** File sections
 
 Press =TAB= on a file row to show the sections that a handler
 extracts from that file.  =TAB= again collapses them.  Sections follow
@@ -1313,19 +1318,52 @@ it folds.
 
 Eleven handlers ship with the package:
 
-| File type     | Sections                                              |
-|---------------+-------------------------------------------------------|
-| Org (=.org=)  | Every heading, indented by its outline level, colored as =org-mode= colors the title |
-| Emacs Lisp    | Every top-level form, named by its head and argument, colored as =emacs-lisp-mode= colors the source.  A =declare-function= form stays out, because it speaks to the byte compiler alone |
-| Rust (=.rs=)  | Functions, structs, enums, traits, impl blocks, modules, constants, statics and macros, with the methods of an impl block nested under it.  The row repeats the source prefix, so a function reads =fn= or =async fn=, and each word carries the face of its source |
-| Go (=.go=)    | Functions, methods, types, constants and variables.  A method indents under the type that the file declares above it, and folds with that type even when a function sits between the two rows.  A declaration inside a function body stays out.  The row repeats the source prefix, so a function reads =func=, and each word carries the face of its source |
-| Python (=.py=, =.pyi=) | Classes and defs, indented by the class or def that holds them.  Nested defs and inner classes show at their own depth.  A module-level assignment becomes a variable row.  A decorated def shows its decorators and =RET= visits the first decorator.  A class attribute and a local variable stay out.  The row repeats the source prefix, so a function reads =def= or =async def= |
-| Markdown      | ATX and setext headings, indented by their level.  A heading inside a fenced code block stays out.  A title carries the face of its level |
-| SQLite        | Every table and view, then its columns one level deeper.  A table row shows its row count in the Elements column, and a column row paints its name, its type and its constraints |
-| Parquet (=.parquet=) | A row of counts, then the schema tree.  A field row paints its name, its physical type, its logical type and its repetition.  A struct or a list nests its fields one level deeper, and the group that the format inserts for a list or a map stays out, so a list field reads as its element alone |
-| Cargo (=Cargo.toml=) | The =features=, =dependencies=, =dev-dependencies= and =build-dependencies= tables, with their entries one level deeper.  A key and a version carry the face of their source |
-| KiCad schematic (=.kicad_sch=) | Every placed symbol, one row per unit, with its reference, value and footprint in one column each.  A virtual symbol, whose reference starts with =#=, stays out |
-| Tar (=.tar=, =.tar.gz=, =.tar.zst=) | Every member, indented by the depth of its path.  A directory keeps a trailing slash and a link names its target.  =RET= extracts the member to a temporary file and visits it |
+- Org (=.org=) :: Every heading, indented by its outline level,
+  colored as =org-mode= colors the title.
+- Emacs Lisp :: Every top-level form, named by its head and argument,
+  colored as =emacs-lisp-mode= colors the source.  A
+  =declare-function= form stays out, because it speaks to the byte
+  compiler alone.
+- Rust (=.rs=) :: Functions, structs, enums, traits, impl blocks,
+  modules, constants, statics and macros, with the methods of an impl
+  block nested under it.  The row repeats the source prefix, so a
+  function reads =fn= or =async fn=, and each word carries the face of
+  its source.
+- Go (=.go=) :: Functions, methods, types, constants and variables.  A
+  method indents under the type that the file declares above it, and
+  folds with that type even when a function sits between the two rows.
+  A declaration inside a function body stays out.  The row repeats the
+  source prefix, so a function reads =func=, and each word carries the
+  face of its source.
+- Python (=.py=, =.pyi=) :: Classes and defs, indented by the class or
+  def that holds them.  Nested defs and inner classes show at their
+  own depth.  A module-level assignment becomes a variable row.  A
+  decorated def shows its decorators and =RET= visits the first
+  decorator.  A class attribute and a local variable stay out.  The
+  row repeats the source prefix, so a function reads =def= or
+  =async def=.
+- Markdown :: ATX and setext headings, indented by their level.  A
+  heading inside a fenced code block stays out.  A title carries the
+  face of its level.
+- SQLite :: Every table and view, then its columns one level deeper.  A
+  table row shows its row count in the Elements column, and a column
+  row paints its name, its type and its constraints.
+- Parquet (=.parquet=) :: A row of counts, then the schema tree.  A
+  field row paints its name, its physical type, its logical type and
+  its repetition.  A struct or a list nests its fields one level
+  deeper, and the group that the format inserts for a list or a map
+  stays out, so a list field reads as its element alone.
+- Cargo (=Cargo.toml=) :: The =features=, =dependencies=,
+  =dev-dependencies= and =build-dependencies= tables, with their
+  entries one level deeper.  A key and a version carry the face of
+  their source.
+- KiCad schematic (=.kicad_sch=) :: Every placed symbol, one row per
+  unit, with its reference, value and footprint in one column each.  A
+  virtual symbol, whose reference starts with =#=, stays out.
+- Tar (=.tar=, =.tar.gz=, =.tar.zst=) :: Every member, indented by the
+  depth of its path.  A directory keeps a trailing slash and a link
+  names its target.  =RET= extracts the member to a temporary file and
+  visits it.
 
 =RET= on a section row visits the file at the section line.  A section
 row leaves the size, the date and the mode empty.  The SQLite and
@@ -1473,7 +1511,7 @@ file.  A skipped file keeps its plain row and runs no handler, and
 =nil= means no limit.  The option guards every handler, because a
 handler reads the whole file into memory before it parses.
 
-* Export
+*** Export
 
 Three commands write the targets to a read-only buffer in another
 format: =M-x tired-export-csv=, =M-x tired-export-text= and =M-x
@@ -1527,12 +1565,105 @@ object per line:
 ]
 #+end_src
 
-* Name bounds and Embark
+** Integrations and extension points
 
-=bounds-of-thing-at-point 'filename= answers the name text alone, so a
-reader stays inside the name column.  A plain row answers its whole
-name.  A collapsed row answers one chain component: point on =a= in
-=chain/a/b/leaf.txt= names the directory =chain/a=, and point on a
+*** Evil
+
+The package ships evil bindings in a separate file, so the main
+package needs no evil.  The bindings turn on by themselves: loading
+=tired= first or loading evil first both work, so a plain evil user
+needs no extra call.
+
+#+begin_src elisp
+  (require 'tired-evil)
+  (tired-evil-mode 1)
+#+end_src
+
+The two lines above repeat the automatic setup.  Run them when the
+automatic call was turned off or the mode stopped.
+
+Evil needs them.  Evil keeps its state maps in
+=emulation-mode-map-alists=, and Emacs checks that list before the
+major mode map.  Without the evil bindings, =evil-ret= takes =RET=
+and moves down one line, and the same shadowing hits every Tired
+key.
+
+The bindings leave the evil motions alone.  =j=, =k=, =gg=,
+=C-d=, =C-u=, =n= and =N= keep their meaning, and =j= and =k=
+stop on the name of the row, as =n= and =p= do without evil.  Every
+Tired command gets a direct key.  =G= reaches =tired-goto-last-entry=,
+because the plain motion stops on the empty line below the listing.
+The replace key, =r=, renames the row at point, because
+=evil-replace= has no meaning in a listing.  =R= keeps
+=tired-move=.
+
+The character =↓= cycles the sort states.  Evil keeps its line
+motion on the arrow keys themselves, so =j= and =k= stay line
+motions.  Type the character with =C-x 8 RET 2193= for =DOWNWARDS
+ARROW=.  The =>= key keeps its evil shift command, and =M-- s=
+selects the previous state instead.  The plain listing carries the
+sort cycling on =s= and =>=, and =S= takes back one state.
+
+The key tables are =tired-evil-keys= for normal state and
+=tired-evil-visual-keys= for visual state.  =M-x describe-keymap RET
+tired-evil-local-mode-map RET=, or =C-h m= in a listing with evil
+active, shows the bindings that a buffer really carries.
+
+Visual state keeps its text objects.  The keys that act on files stay
+bound there, so =V= followed by a motion and =D= deletes the range,
+because the region already feeds every file command.  A visual range
+grows one row per =j= or =k=, and the row at point joins it, so =V=
+and two motions cover three rows.  A command that reads the region
+takes no row below the range, because =tired-evil-mode= keeps point
+on the last selected row.  =tired-evil-mode= adds and removes
+the keys for every Tired buffer, existing or new.
+
+Evil keeps its own mouse handling.  =down-mouse-1= runs
+=evil-mouse-drag-region=, so a drag makes a visual selection and a
+double click selects text at the pointer.  Normal state keeps the
+middle button on the Tired command, because a read-only listing has
+nothing to paste.  Use =TAB= to toggle a row.
+
+*** Running a command at point
+
+Two functions and one accessor let another command use the row at
+point.  =tired-directory-at-point= answers the row directory, and
+=tired-path-at-point= answers the file itself.
+
+#+begin_src elisp
+  (tired-directory-at-point)  ; "/home/me/src/foo/"
+  (tired-path-at-point)       ; "/home/me/src/foo/a.txt"
+#+end_src
+
+=tired-with-directory-at-point= calls a function with
+=default-directory= set to the row.  Most commands read that variable,
+so a private command needs three lines and no code in =tired=.
+
+#+begin_src elisp
+  (defun my-magit-here ()
+    (interactive)
+    (tired-with-directory-at-point #'magit-status))
+
+  (with-eval-after-load 'tired
+    (define-key tired-mode-map (kbd "G") #'my-magit-here))
+#+end_src
+
+=tired-run-at-point= wraps that pattern as one interactive command.  It
+asks for a command and runs it in the row directory.
+
+#+begin_src elisp
+  (with-eval-after-load 'tired
+    (define-key tired-mode-map (kbd "C-c g") #'tired-run-at-point))
+#+end_src
+
+*** Name bounds and Embark
+
+Tired provides =filename= and =existing-filename= things, confined to
+the name column.  =bounds-of-thing-at-point 'filename= answers the
+name text alone, so a reader stays inside the name column.  A plain
+row answers its whole name.  A collapsed row answers one chain
+component: point on =a= in =chain/a/b/leaf.txt= names the directory
+=chain/a=, and point on a
 slash names the component that the slash closes.  A section row
 answers its label while =thing-at-point= names the file that holds the
 section.
@@ -1547,7 +1678,7 @@ reaches the path that =thing-at-point= answers, and its highlight
 covers the component under point.  A buffer that started before
 =embark= loaded takes the finder when the library arrives.
 
-* Subtree bounds and focus
+*** Subtree bounds and focus
 
 The listing prints one depth-zero entry with every row that it shows
 below itself.  =tired-subtree= names that region as a thing, so a
@@ -1591,7 +1722,9 @@ A name edit answers no bounds, because a typed name moves the line
 starts that the region reads.  The commit and the abort reprint the
 listing, so the region returns.
 
-* Build and test
+* Contributing
+
+** Build and test
 
 #+begin_src sh
   nix build          # package
@@ -1626,7 +1759,7 @@ inside it, the wrapper Emacs fills that variable from the grammars the
 flake builds.  The compressed archive tests skip themselves when
 =gzip= or =zstd= is absent, and the Nix check supplies =zstd=.
 
-* Design notes
+** Design notes
 
 - =tired.el= is the entry point.  It requires =tired-core.el=, which
   holds the listing, =tired-sections.el=, which holds the section
@@ -1634,36 +1767,39 @@ flake builds.  The compressed archive tests skip themselves when
   Loading =tired= loads all three in that order.  The idle queue that
   the size walks and the element counts share lives in
   =tired-queue.el=, which loads before the core.
+- The listing is native Elisp.  It reads entries with
+  =directory-files= and =file-attributes=, never parses the output of
+  =ls -l=, and starts no external process for a directory.
 - Directory entries are =tired-entry= structs in a hash table.  The
   listing table is rebuilt on refresh, so the displayed data never goes
   stale.
 - A file section is a =tired-section= struct.  A listing row is either
   an entry or a section, and the tree walk emits both.
-- Rows are vectors, as Emacs 31 `tabulated-list-print-entry' requires.
+- Rows are vectors, as Emacs 31 =tabulated-list-print-entry= requires.
 - Sorting happens in Elisp, not in =tabulated-list=.  The sorter of
   =tabulated-list= reads the flat entry list at print time, so it
   breaks the per-level directory group, the inserted subtree and the
   sections of a file.  The =SORT= slot of a column takes a predicate,
   and that predicate sees two rows and no depth, so it cannot keep the
-  tree either.  `tired--sorted-directory-rows' decorates one list per
+  tree either.  =tired--sorted-directory-rows= decorates one list per
   level with the sort value and the name, so one redraw parses each
-  extension once.  `tired--sort-rows' builds one key string per row and
-  sorts with `string<', so no Lisp predicate runs per comparison.
+  extension once.  =tired--sort-rows= builds one key string per row and
+  sorts with =string<=, so no Lisp predicate runs per comparison.
   Directories stay first in both sort directions while
-  `tired-group-directories' holds.  The name sort compares the file
+  =tired-group-directories= holds.  The name sort compares the file
   extension first and the whole name second, so files of one kind
-  group together.  `tired-sort-by-extension', on by default, turns
-  that grouping off, and the extension compare folds case.  The size,
-  modification time and mode keys keep the plain name order, in the
-  tie-break too.
-- A size sort reads `tired--shown-size', the same function that fills
+  group together.  =tired-sort-by-extension= is on by default; set it
+  to nil to turn that grouping off.  The extension compare folds case.
+  The size, modification time and mode keys keep the plain name order,
+  in the tie-break too.
+- A size sort reads =tired--shown-size=, the same function that fills
   the size cell, so a directory sorts by the recursive total that the
   column prints.  A directory whose walk has not landed shows no
   total, so the key falls back to the inode size.
 - A delayed deletion keeps a buffer-local flag set apart from the
   selection.  The countdown starts again on every selection change and
   removes exactly the flagged paths.
-  `docs/adr/0025-delay-a-deletion-through-a-flag-set.md` holds the
+  =docs/adr/0025-delay-a-deletion-through-a-flag-set.md= holds the
   reasons.
 - See =docs/adr/= for the recorded decisions.
 
