@@ -317,9 +317,10 @@ the window, so a jump lands on that row and not near an edge."
 Both the windowed caches and the permanent caches of
 `tired-persistent-directories' empty, and so does the session table of
 `tired-persistent-files', so a path that a wrong rule kept reads
-again.  Every Tired buffer redraws and queues the counts that it
-shows.  The parsed sections of every Tired buffer empty too, so a
-path that a new handler or a new handler option reaches parses again.
+again.  Every Tired buffer redraws, and a shown listing queues the
+counts that it shows.  The parsed sections of every Tired buffer
+empty too, so a path that a new handler or a new handler option
+reaches parses again.
 A shown listing reprints its rows, and a hidden buffer parses on its
 next redraw.  The command has no key and no menu entry, so `M-x' alone
 reaches it."

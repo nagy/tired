@@ -515,16 +515,15 @@ for a file, `755' for a directory and `777' for a link take
 (defcustom tired-refresh-keeps-an-unchanged-listing t
   "When non-nil, a refresh keeps the rows that the disk did not change.
 `tired-refresh' compares the modification time and the size of every
-directory that the listing reads and of every expanded file, and a
-listing whose stamps all match reads no directory.  A stamp of a
-directory moves alone with a child that arrives or leaves, so such a
-refresh still reads the entry tables and compares them, because a
-write to an existing file changes its own size and time and keeps
-the stamp of its directory.  A listing whose entries match then
-sorts no row and prints nothing again.  The size walks still run, so
-a total that the disk changed below an unchanged directory lands
-through the idle reprint.  Set the option to nil to sort and reprint
-on every refresh."
+directory that the listing reads and of every expanded file.  A stamp
+of a directory moves alone with a child that arrives or leaves, so a
+listing whose stamps all match still reads the entry tables and
+compares them, because a write to an existing file changes its own
+size and time and keeps the stamp of its directory.  A listing whose
+entries match then sorts no row and prints nothing again.  The size
+walks still run, so a total that the disk changed below an unchanged
+directory lands through the idle reprint.  Set the option to nil to
+sort and reprint on every refresh."
   :type 'boolean
   :group 'tired)
 
@@ -851,7 +850,9 @@ means no limit.  A handler reads the whole file into a temporary
 buffer, so a very large file costs memory and a visible pause.  The
 limit reads the size that the file system reports, before that read,
 and a skipped file enters no section cache, so a larger limit takes
-effect on the next redraw."
+effect on the next redraw.  A handler in `tired-section-path-handlers'
+reads only the bytes that it needs, so the limit still applies but
+guards no whole-file copy there."
   :type '(choice (const :tag "No limit" nil) integer))
 
 (defcustom tired-org-narrow-on-open t
@@ -1024,7 +1025,7 @@ The redraw counts them, so the mode line reads one number.")
   "When non-nil, `tired-copy-name' copies a full path.
 The command flips the value after each call, so one key alternates
 between the name and the path.  A line motion clears the value, so
-a row commands the name first.")
+the first copy on a new row uses the name.")
 
 (defvar-local tired--selection nil
   "List of absolute file names in the transient selection.")
@@ -1459,7 +1460,7 @@ and NAME the name that breaks a tie."
   name)
 
 (defun tired--sort-row (directory entry)
-  "Return the `tired-sort-row' that DIRECTORY gives its ENTRY.
+  "Return the `tired-sort-row' that DIRECTORY gives ENTRY.
 The name key reads ENTRY, so a collapsed chain keeps the group and
 the order of its directory.  Every other key reads the row that the
 listing shows, so the order follows the size, the time and the mode
@@ -2257,9 +2258,9 @@ face.  NAME itself stays unchanged."
   "Return non-nil when the subtree of DIRECTORY holds no byte.
 ENTRY, when given, holds the row of DIRECTORY and its network state.
 Read the memo table alone, so a redraw never walks a subtree.  A
-directory with no cached total counts as non-empty, and the idle
-walk dims it one pass later.  A remote directory counts as
-non-empty, because its walk costs one round trip per file.  A
+directory with no cached total counts as non-empty, so it keeps the
+plain directory face until a walk lands.  A remote directory counts
+as non-empty, because its walk costs one round trip per file.  A
 directory that `tired-directory-size-exclude' names counts as
 non-empty too, because no walk reads it."
   (declare (side-effect-free t))
@@ -2309,8 +2310,8 @@ carries both, as `package-menu--print-info-simple' does."
 
 (defun tired--paint-missing-face (string face)
   "Return STRING with FACE on every part that carries no face.
-Drop every text property except `face', so a row never inherits a
-`keymap', an `invisible' or a `mouse-face' from its source text.  The
+Drop every source text property, so a row never inherits a `keymap',
+an `invisible' or a `mouse-face' from its source text.  The
 copy starts with no property at all, and one walk of the source spans
 paints both properties that a name cell carries: a part that already
 holds a `face' takes that face and a part without one takes FACE.  A
@@ -2433,9 +2434,10 @@ three times.")
 
 (defun tired--mouse-help (row)
   "Return the mouse help text for ROW.
-The keys alone never show the mouse, so the text names the two
-commands.  The middle button reads the row, and the second click of
-a double click toggles it."
+The text names the middle-button command and the double-click
+command, because the key bindings alone do not describe the mouse.
+The middle button visits the row in another window, and the second
+click of a double click toggles it."
   (declare (side-effect-free t))
   (cond
    ((tired-section-p row)
@@ -2488,11 +2490,11 @@ total here instead of in `tired--size-cache', under the same
 
 (defvar tired--child-cache (make-hash-table :test #'equal)
   "Global table of directory child counts.
-The directory size walk reads every directory of a subtree with
-`directory-files-and-attributes', so it stores the number of names
-that it saw here, under the key of `tired--size-cache'.  A count
-therefore lasts as long as the total beside it, and no second
-directory read answers the Elements column.  A count of a key that
+The directory size walk reads every name of a subtree, so it stores
+the number of names that it saw in each directory here, under the
+key of `tired--size-cache'.  A count therefore lasts as long as the
+total beside it, and no second directory read answers the Elements
+column.  A count of a key that
 `tired--size-cache-permanent' holds outlives a prune, because the
 prune walks the size tables alone.")
 
@@ -2502,8 +2504,8 @@ prune walks the size tables alone.")
 empties `tired--size-cache-permanent' once.")
 
 (defvar tired--size-always nil
-  "When non-nil, queue a directory size walk with no window.
-Batch Emacs shows no window, so the test suite binds this to t.")
+  "When non-nil, queue a directory size walk even without a window.
+The test suite binds this to t.")
 
 (defvar-local tired--elements-deferred nil
   "Non-nil when a redraw left the element counts of its rows unqueued.
@@ -2628,8 +2630,8 @@ as well, so a rule that left the list stops after one refresh."
 
 (defun tired--size-window-p ()
   "Return non-nil when a window shows the listing.
-A test binds `tired--size-always', because batch Emacs shows no
-buffer in a window."
+A test binds `tired--size-always' to let a fixture walk without a
+window."
   (declare (side-effect-free t))
   (or tired--size-always
       (and (get-buffer-window-list (current-buffer) nil t) t)))
@@ -2718,9 +2720,9 @@ whole-directory read then serves every name."
   "Return non-nil when one whole-directory read beats one call per miss.
 NAMES holds every name of the directory and PENDING the names that
 still wait for their attributes.  One
-`directory-files-and-attributes' call costs about a third of one
-`file-attributes' call per name, so the whole-directory read wins
-while the pending names make up a third of the directory.  The
+`directory-files-and-attributes' call costs about a third as much as
+a `file-attributes' call for each name, so the whole-directory read
+wins while the pending names make up a third of the directory.  The
 batched path serves the rest, and it also caps the read: a
 directory above `tired--size-walk-single-read-limit' never takes one
 call for the whole directory."
@@ -2785,10 +2787,10 @@ The batch stops at `tired--size-walk-batch' names or at
 `tired--size-walk-batch-seconds' after its first name, whichever comes
 first, and the clock covers the attribute read itself, because that
 read is the part that a cold disk or a network file system stretches.
-A name that `tired-persistent-files' covers adds its size with no file
-system call and costs no clock.  The frame moves to its visit phase
-once its names run out, so the walk then queues the child directories
-that its batches found."
+A name that `tired-persistent-files' covers adds its size with no
+file system call.  The frame moves to its visit phase once its names
+run out, so the walk then queues the child directories that its
+batches found."
   (let* ((stack (tired--size-walk-stack walk))
          (frame (car stack))
          (directory (plist-get frame :directory))
@@ -2873,7 +2875,7 @@ child frame, or one close."
      (t (tired--size-walk-close walk)))))
 
 (defun tired--size-walk-advance (job)
-  "Advance JOB by one directory and stop a walk that signals.
+  "Advance JOB by one step and stop a walk that signals.
 Store a zero total for the root, so a tree that raises an error
 costs one pass and no second walk inside the cache window."
   (condition-case err
@@ -2889,7 +2891,7 @@ costs one pass and no second walk inside the cache window."
      :done)))
 
 (defun tired--size-walk-finish (job)
-  "Repaint the buffers that wait for the walk of JOB."
+  "Mark the buffers that wait for the walk of JOB for a repaint."
   (tired--queue-mark-dirty (tired--job-owners job)))
 
 (defun tired--size-walk-job-p (job)
@@ -2906,12 +2908,11 @@ costs one pass and no second walk inside the cache window."
 
 (defun tired--size-drop-stale (directory)
   "Drop the queued size walks that a reload of DIRECTORY makes stale.
-A walk that names DIRECTORY or a directory below it serves this
-listing, so it leaves the queue and the redraw queues a fresh one.  A
-walk of another tree stays, because its total serves a listing that
-this reload did not read.  A walk that this listing shares keeps its
-place and loses this buffer as an owner alone, so the other listing
-still waits for the total and the repaint that ends it."
+A walk of DIRECTORY or a directory below it loses this buffer as an
+owner.  A walk with no other owner leaves the queue, and the redraw
+queues a fresh one.  A shared walk keeps its place for the other
+listing.  A walk of another tree stays, because this reload did not
+read that tree."
   (when directory
     (dolist (job (copy-sequence tired--queue-jobs))
       (when (and (tired--size-walk-job-p job)
@@ -3308,11 +3309,8 @@ Emacs 31 requires a vector of column descriptors here; a list makes
 
 (defun tired--tabulated-entries ()
   "Return `tabulated-list-entries' for the current listing.
-When `tired-directory-size' is non-nil, the global memo table
-serves every row of every redraw, so a nested directory costs one
-read per `tired-size-cache-ttl' window, not one read per redraw.
-`tired-directory-size-budget' stops the walk, and a stopped walk
-leaves the size cell of its row empty until the next pass."
+Each element is (ID COLUMNS), where ID is the row and COLUMNS is the
+vector that `tired--row' builds."
   (mapcar (lambda (row)
             (list (car row) (tired--row (car row) (cdr row))))
           (tired--visible-rows)))
@@ -3727,7 +3725,7 @@ and a section row names the directory of its file.  A collapsed row
 names the chain component under point.  Point on no row names the
 directory that the buffer lists.  The answer ends with a slash, and a
 row whose path left the disk answers the directory that holds it.
-The command `tired-path-at-point' answers the file itself."
+The function `tired-path-at-point' answers the file itself."
   (declare (side-effect-free t))
   (if-let* ((path (tired-path-at-point)))
       (if (file-directory-p path)
@@ -3772,13 +3770,12 @@ reaches the user."
 
 (defun tired--entry-size (entry)
   "Return the byte count that ENTRY adds to a total.
-A directory adds its whole subtree, the way a selection should name
-the bytes that it holds.  The sum reads no `tired-directory-size',
-because that option governs the size column alone.  A directory on a
-remote host adds nothing, because a walk over the network costs one
-round trip per file, and a directory that
-`tired-directory-size-exclude' names adds nothing, because no walk
-reads it."
+A file or another non-directory adds its own size.  A directory adds
+the cached total of its subtree, so the sum reads no directory and
+starts no walk.  The sum reads no `tired-directory-size', because
+that option governs the size column alone.  A remote directory and a
+directory that `tired-directory-size-exclude' names add nothing,
+because no walk reads them."
   (cond
    ((not (tired-entry-dirp entry)) (or (tired-entry-size entry) 0))
    ((tired--size-skip-p (tired-entry-path entry) entry) 0)
@@ -3786,8 +3783,8 @@ reads it."
 
 (defun tired--entries-size (entries)
   "Return the total size of ENTRIES in bytes.
-A directory counts its whole subtree, and a remote directory counts
-nothing."
+A directory adds its cached subtree total, and a remote or excluded
+directory adds nothing."
   (let ((total 0))
     (dolist (entry entries total)
       (setq total (+ total (tired--entry-size entry))))))
@@ -3834,10 +3831,10 @@ nothing when the region holds no entry."
 (defun tired--display-entry-table (&optional all-rows)
   "Return a hash table that maps each listed entry path to its entry.
 A collapsed row shows the leaf of a chain, so the table of its
-parent directory holds no such name.  ALL-ROWS reads the rows that
-`tired-hidden-regexps' and `tired-hide-dotfiles' show, including the
-ones that the filter and the narrow snapshot hide, because a row that
-those hide keeps its place in the listing model."
+parent directory holds no such name.  When ALL-ROWS is non-nil,
+include entries that `tired-hidden-regexps', `tired-hide-dotfiles',
+the filter or the narrow snapshot hides, because a hidden row keeps
+its place in the listing model."
   (let ((table (make-hash-table :test #'equal)))
     (dolist (row (tired--display-rows (not all-rows)) table)
       (let ((entry (car row)))
@@ -4122,7 +4119,7 @@ selection."
 (defun tired--goto-path (path)
   "Move point to the line showing PATH.
 Return non-nil when the listing contains PATH.  Leave point at the
-first line when PATH is absent."
+first line when PATH is non-nil but not listed."
   (when path
     (let ((path (tired--path-key path))
           (found nil))
@@ -4141,7 +4138,7 @@ first line when PATH is absent."
   "Move point to the line that shows ROW.
 Return non-nil when the listing still shows ROW.  A section matches
 on its path and its line, so two sections of one file stay apart.
-Leave point at the first line when the row is absent."
+Leave point at the first line when ROW is non-nil but not listed."
   (when row
     (let ((key (tired--row-key row))
           (found nil))
@@ -4603,8 +4600,8 @@ so a refresh that compared the disk commits that read instead of
 reading twice.  Drop inserted directories that no longer exist.
 Drop expanded files that vanished.  Drop the directory size walks
 that a refresh or a directory change made stale, and keep
-`tired--size-cache', so a refresh inside one
-`tired-size-cache-ttl' window reads no directory twice."
+`tired--size-cache', so the old total stays on screen until the forced
+walk replaces it."
   (setq tired--tables (or tables (tired--read-tables)))
   ;; The chain results stay, and the new generation makes the next
   ;; redraw check the stamp of every directory that they walked.  A
@@ -4640,10 +4637,10 @@ that a refresh or a directory change made stale, and keep
 (defun tired-refresh ()
   "Reload the listing from disk and redraw the buffer.
 With `tired-refresh-keeps-an-unchanged-listing', a listing whose
-directories and expanded files keep the stamp of the last read reads
-no directory again, and a listing whose fresh read holds the entries
-that it already shows sorts no row and prints nothing again.  The
-size walks alone run then."
+directories and expanded files keep the stamp of the last read still
+reads its entry tables and compares them.  A listing whose entries
+match sorts no row and prints nothing again, and the size walks alone
+run then."
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -5196,7 +5193,7 @@ when a file is not expanded."
   (tired--redraw-at-name))
 
 (defun tired--toggle-tree (entry)
-  "Toggle the subtree of ENTRY, one row.
+  "Toggle the subtree of ENTRY alone.
 A directory row inserts or removes its children.  A file row with a
 section handler expands or collapses its sections.  Leave the redraw
 to the caller."
@@ -5644,7 +5641,7 @@ copies the name again."
   (setq tired--copy-name-absolute (not tired--copy-name-absolute)))
 
 (defun tired--copy-targets (function description)
-  "Copy FUNCTION of each target entry to the kill ring.
+  "Copy the result of FUNCTION for each target entry to the kill ring.
 FUNCTION receives one entry.  DESCRIPTION names the copied form in
 the echo area."
   (let ((targets (tired--targets)))
@@ -5708,8 +5705,8 @@ visited buffer."
   "Visit the target of SECTION, in another window when requested.
 A section without an action opens its file at the section line and
 column.  An action is a function, or a cons of a function and extra
-arguments.  The function receives SECTION and OTHER-WINDOW after the
-extra arguments."
+arguments.  The function receives SECTION, then the extra arguments,
+then OTHER-WINDOW."
   (let ((action (tired-section-action section)))
     (cond
      ((null action)
@@ -5840,7 +5837,7 @@ one that the click started."
   (tired-toggle-subdir))
 
 (defun tired--click-selects-row (&rest _)
-  "Return nil, so one click selects a row and follows no link.
+  "Return nil, so a click moves point and follows no link.
 `tabulated-list-mode' binds `follow-link' to `mouse-face', and that
 binding turns a click on a marked row into a click on its other
 binding.  The name cell of a row carries `mouse-face', so the pointer
@@ -5859,7 +5856,7 @@ the selection, then on the active region, then on the row at
 point.  A section row browses the file that holds it.  A directory
 target reaches the browser as a file URL, the way
 `browse-url-of-dired-file' does.  Like that command, this one
-leaves `browse-url-default-handlers' empty, so no Emacs handler
+binds `browse-url-default-handlers' to nil, so no Emacs handler
 takes the file back from the browser."
   (interactive "P")
   (let ((targets (tired--targets)))

@@ -318,7 +318,7 @@ redo function."
                                        (funcall (nth 2 action))))))
 
 (defun tired--report-operation (verb place done failures)
-  "Print one line that names, for VERB at PLACE, DONE successes.
+  "Print one line that reports VERB at PLACE with DONE successes and FAILURES.
 PLACE holds the destination name, or nil when the verb needs none.
 FAILURES holds `(PATH . MESSAGE)' conses, and the line names the
 first failed path."
@@ -433,11 +433,10 @@ above point does not push point down.  A row that leaves the
 listing under point keeps its line through the refresh, so a
 collapsed chain row that still shows a path under a removed leaf
 keeps focus.  A shorter listing clamps point to its last row,
-never to the first line.  Refresh the listing after the line, and
-refresh the other Tired buffers too, because the destination may
-belong to another window.  A name edit holds the buffer text, so
-the command signals a user error there, because its redraw would
-draw nothing."
+never to the first line.  Refresh the listing and the other Tired
+buffers, because the destination may belong to another window.  A
+name edit holds the buffer text, so the command signals a user error
+there, because its redraw would draw nothing."
   (when tired--name-edit
     (user-error "Commit or abort the name edit first"))
   (let ((paths (or paths (mapcar #'tired-entry-path (tired--targets)))))
@@ -489,7 +488,8 @@ Each pair holds the trashed path and the original path."
     restored))
 
 (defun tired--undo-copy (created slots trashed)
-  "Remove CREATED paths, park them in SLOTS and put TRASHED paths back.
+  "Record each CREATED path in SLOTS and move it into the trash.
+Then put TRASHED paths back.
 Return (COUNT . SLOTS), where COUNT is the number of paths that
 moved and SLOTS holds the trash name of every CREATED path, so a
 later `tired--redo-copy' finds the copy again."
@@ -503,9 +503,9 @@ later `tired--redo-copy' finds the copy again."
     (cons restored slots)))
 
 (defun tired--redo-copy (slots trashed)
-  "Put every SLOTS copy back and park the TRASHED paths again.
-SLOTS holds (PATH . TRASH-NAME) conses.  Return the number of
-paths that moved."
+  "Restore SLOTS copies, then move TRASHED paths into the trash again.
+SLOTS holds (PATH . TRASH-NAME) conses.
+Return the number of paths that moved."
   (let ((restored (+ (tired--move-pairs trashed)
                      (tired--move-pairs slots))))
     (tired--refresh-buffers)
@@ -558,10 +558,11 @@ file name in that directory, and never names the home directory."
           name))
 
 (defun tired--same-name-entry-p (path target)
-  "Return non-nil when PATH and TARGET differ in case alone.
-A case-insensitive file system resolves such a TARGET to PATH
-itself, so the rename needs no trash step.  A case-sensitive file
-system keeps two files, and the caller trashes TARGET first."
+  "Return non-nil when PATH and TARGET name the same file.
+Their names may differ only in case.  A case-insensitive file system
+resolves such a TARGET to PATH itself, so the rename needs no trash
+step.  A case-sensitive file system keeps two files, and the caller
+trashes TARGET first."
   (let ((path (directory-file-name path)))
     (and (string-equal-ignore-case path target)
          (file-equal-p path target))))
@@ -589,8 +590,8 @@ TARGET is an expanded path.  A path that exists keys on its device
 and inode number, so a hard link and a symbolic link that reach one
 entry share a key.  An absent path keys on its spelling alone,
 because no file settles a case-only difference before the command
-creates it.  `file-attributes' reads the link itself, so the
-canonical name settles the link before the key."
+creates it.  `file-truename' resolves a symbolic link first, so the
+key names the entry that the link reaches."
   (declare (side-effect-free t))
   (let* ((true (ignore-errors (file-truename target)))
          (attributes (and true
@@ -968,9 +969,8 @@ undo action holds the whole commit, so `tired-undo' returns every
 old name.  A rename that fails keeps its row editable and turns
 the other rows read only, so a second commit retries it.
 
-The command reads no selection and allocates no key.  A collapsed
-chain row shows a relative name, and its editable part is the leaf
-alone."
+The command reads no selection.  A collapsed chain row shows a
+relative name, and its editable part is the leaf alone."
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))

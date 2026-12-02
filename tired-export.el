@@ -192,10 +192,11 @@ so the buffer reads as data.  A missing library falls back to
 
 (defun tired--export-buffer (format count selected)
   "Return the buffer for a FORMAT export of COUNT entries.
-A SELECTED export names the entry count and always gets a fresh
-buffer, because a different selection holds different entries.  A
-whole-view export reuses one buffer per format and directory, so a
-second call replaces the old text instead of piling up buffers."
+A non-nil SELECTED includes COUNT in the buffer name and always gets
+a fresh buffer, because a different selection holds different
+entries.  A whole-view export reuses one buffer per format and
+directory, so a second call replaces the old text instead of piling
+up buffers."
   (let ((name (format "*Tired Export %s: %s"
                       (symbol-name format)
                       (directory-file-name

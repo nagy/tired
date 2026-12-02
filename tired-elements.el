@@ -118,7 +118,7 @@ key waits."
   :group 'tired)
 
 (defcustom tired-elements-lookahead 100
-  "Rows below the window that a redraw queues for an element count.
+  "Number of rows below each window to queue for an element count.
 A listing of 40,000 rows queues about as many jobs as the screen
 holds, plus this many rows, so the first counts arrive at once and a
 scroll finds the next ones ready.  Zero queues the visible rows
@@ -127,17 +127,17 @@ alone."
   :group 'tired)
 
 (defcustom tired-elements-chunk-size 65536
-  "Bytes that one step reads from a file.
+  "Target number of bytes that one step reads from a file.
 Only a dissector that reads a file in steps uses the value."
   :type '(integer 1 *)
   :group 'tired)
 
 (defcustom tired-elements-sync-limit (* 100 1024 1024)
-  "Largest file, in bytes, that a dissector reads in one step.
-Three dissectors hold a whole file in one step: the JSON parser, the
-Parquet footer and the section fallback.  A larger file keeps an
-empty cell, so the bound decides how long one idle pass can run and
-how much memory a parse holds.
+  "Largest input, in bytes, that a dissector holds at once.
+The JSON parser and the section fallback read a whole file in one
+step, and the Parquet dissector holds the footer.  A larger input
+keeps an empty cell, so the bound decides how long one idle pass can
+run and how much memory a parse holds.
 `json-parse-buffer' parses at C speed, so a 100 MB bound costs about a
 second there.  `tired-file-sections' parses a whole file in Elisp in
 one call, so a file near the bound blocks one idle pass for the length
@@ -205,8 +205,8 @@ empties `tired--elements-cache-permanent' once.")
   "Value that marks a path with no entry in `tired--elements-cache'.")
 
 (defvar tired--elements-always nil
-  "When non-nil, queue element counts with no window.
-Batch Emacs shows no window, so the test suite binds this to t.")
+  "When non-nil, queue element counts even without a window.
+The test suite binds this to t.")
 
 (defun tired--elements-stamp (entry)
   "Return the `(MTIME SIZE)' stamp of ENTRY, or nil.
@@ -290,7 +290,7 @@ one read serves every listing."
                    :step #'tired--elements-dispatch)))))))))
 
 (defun tired--elements-lookahead-end (position)
-  "Return the buffer position above POSITION after the lookahead rows."
+  "Return the buffer position below POSITION after the lookahead rows."
   (save-excursion
     (goto-char position)
     (forward-line tired-elements-lookahead)
@@ -339,7 +339,7 @@ test binds `tired--elements-always' to queue every row instead."
   (eq (tired--job-kind job) 'elements))
 
 (defun tired--elements-advance (job)
-  "Advance JOB by one step, inside the buffer that queued it.
+  "Advance JOB by one step, inside the buffer of the first owner.
 A dissector may read the entry table of the listing, so the buffer
 of the first owner stays current.  A dissector that signals finishes
 the job with no count, so one bad file never stops the queue.
@@ -364,8 +364,8 @@ Return `:more' or `:done'."
 (defun tired--elements-dispatch (job)
   "Run `tired-elements-functions' for the path of JOB.
 An integer finishes the job.  A job hands its step and its state
-over, and the next step advances it.  No dissector finishes the job
-with no count."
+over, and the next step advances it.  When no dissector returns a
+usable result, the job finishes with no count."
   (setf (tired--elements-job-hooks job)
         (copy-sequence tired-elements-functions))
   (let ((result (run-hook-with-args-until-success
@@ -451,7 +451,7 @@ rows that it shows again."
 (defun tired-elements-clear-cache ()
   "Drop every cached element count and count the shown rows again.
 The command has no key and no menu entry, so `M-x' alone reaches it.
-It serves a file that changed without a move of its modification
+Use it for a file that changed without a move of its modification
 time or its size.  It empties `tired--elements-cache-permanent' as
 well, so a path under `tired-persistent-directories' reads again."
   (interactive)
@@ -467,10 +467,12 @@ well, so a path under `tired-persistent-directories' reads again."
 
 (defun tired--elements-read-range (path start end)
   "Return the bytes of PATH from START to END as a unibyte string.
+Return nil when START is not below END.
 `insert-file-contents-literally' seeks on a local file, so a range
 read costs the bytes that the caller asks for and never the whole
-file.  A dissector that reads a tail or a header uses this helper,
-and `tired--elements-read' wraps it for a forward walk."
+file.  A dissector that reads a
+tail or a header uses this helper, and `tired--elements-read' wraps
+it for a forward walk."
   (when (< start end)
     (with-temp-buffer
       (set-buffer-multibyte nil)
@@ -481,7 +483,7 @@ and `tired--elements-read' wraps it for a forward walk."
   "Return the next chunk of JOB as a unibyte string, or nil.
 Read with `insert-file-contents-literally', so a dissector sees the
 bytes of the file and no decoded text.  A range read seeks on a local
-file, so one step costs one read, whatever the size of the file."
+file, so one step reads one chunk and never the whole file."
   (let* ((offset (or (tired--elements-job-offset job) 0))
          (end (min (or (tired--elements-job-size job) 0)
                    (+ offset tired-elements-chunk-size))))
@@ -495,14 +497,15 @@ file, so one step costs one read, whatever the size of the file."
 (defun tired-elements-json (path)
   "Return the number of top-level items of the JSON file at PATH.
 A top-level array counts its items, and a top-level object counts
-its keys.  Return nil for another name, for a file above
-`tired-elements-sync-limit', for a root that is neither an array nor
+its keys.  Return nil for a path without a `.json' suffix, for a file
+above `tired-elements-sync-limit', for a root that is neither an array nor
 an object, and for text that `json-parse-buffer' refuses.  A scalar
 root holds no top-level item, and the character count of a string
 root is no item count.
 One C parser reads the whole file in one step, because the scan of a
 byte at a time in Elisp costs about one microsecond per byte.  The
-size bound guards that step, and a bound file keeps an empty cell."
+size bound guards that step, and a file above the bound keeps an
+empty cell."
   (when (let ((case-fold-search t))
           (string-match-p "\\.json\\'" path))
     (let* ((attributes (file-attributes path))
@@ -657,7 +660,7 @@ Return `:done' when the file ended, after the last partial line."
   "Return a count or a job for the Markdown file at PATH.
 Count the headings that the section tree prints at depth zero, ATX
 and setext alike, and keep a fenced code block out.  Return nil for
-another name, so the next dissector decides."
+a path without a Markdown suffix, so the next dissector decides."
   (when (let ((case-fold-search t))
           (string-match-p "\\.\\(?:md\\|markdown\\)\\'" path))
     (tired--elements-job-create
@@ -776,7 +779,7 @@ Count a last row that the file ends without a newline.  Return
 Count every record that does not start with `#', the header line
 included, and skip a blank line.  A quoted field may hold a comma or
 a newline, so a `#' inside one never starts a comment.  Return nil
-for another name, so the next dissector decides."
+for a path without a `.csv' suffix, so the next dissector decides."
   (when (let ((case-fold-search t))
           (string-match-p "\\.csv\\'" path))
     (tired--elements-job-create
@@ -797,7 +800,7 @@ holds the footer bytes that the scan reads so far."
 
 (defun tired--parquet-tail (job state)
   "Read the fixed tail of the file of JOB and locate its footer in STATE.
-Return `:more' when the footer wait, or `:done'."
+Return `:more' when a footer was found, and `:done' otherwise."
   (let ((range (tired--parquet-footer-range
                 (tired--elements-job-path job))))
     (if (null range)
@@ -811,10 +814,10 @@ Return `:more' when the footer wait, or `:done'."
       :more)))
 
 (defun tired--parquet-footer (job state)
-  "Read one piece of the footer of the file of JOB and parse STATE.
+  "Read one piece of the footer of the file of JOB into STATE.
 Hold the growing footer in the state and parse it again, so a schema
 larger than one chunk needs no resumable Thrift reader.  A footer
-that `tired-elements-sync-limit' stops keeps no count."
+larger than `tired-elements-sync-limit' keeps no count."
   (let* ((path (tired--elements-job-path job))
          (start (tired--parquet-state-start state))
          (length (tired--parquet-state-length state))
@@ -857,7 +860,8 @@ Return `:done' when the row count arrives or the file holds none."
 The footer at the end of the file holds the row count, so the
 dissector reads the tail and the start of the footer and never a
 data page.  A codec such as ZSTD touches the pages alone, so it
-never reaches the count.  Return nil for another name."
+never reaches the count.  Return nil for a path without a
+`.parquet' suffix."
   (when (let ((case-fold-search t))
           (string-match-p "\\.parquet\\'" path))
     (tired--elements-job-create
@@ -889,10 +893,10 @@ Return nil when no handler claims PATH."
 
 (defun tired-elements-directory (path)
   "Return the number of immediate children of the directory at PATH.
-Count every name that `directory-files' returns, dotfiles included,
-and never a subtree.  A shown directory already holds its names in
-its entry table, and a directory that the size walk read keeps its
-count in `tired--child-cache', so neither costs a second read.
+Count every immediate child, dotfiles included, and never a subtree.
+A shown directory already holds its names in its entry table, and a
+directory that the size walk read keeps its count in
+`tired--child-cache', so neither costs a second read.
 Return nil for a file."
   (when (file-directory-p path)
     (let ((table (and (derived-mode-p 'tired-mode)

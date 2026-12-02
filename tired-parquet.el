@@ -136,7 +136,7 @@ Signal `tired--thrift-eof' when no byte remains."
     result))
 
 (defun tired--thrift-zigzag (reader)
-  "Return the zigzag-encoded integer at READER."
+  "Decode and return the zigzag-encoded integer at READER."
   (let ((value (tired--thrift-varint reader)))
     (logxor (ash value -1) (- (logand value 1)))))
 
@@ -246,6 +246,7 @@ when the data ends first."
 
 (defun tired--parquet-range (path start end)
   "Return the bytes of PATH from START to END as a unibyte string.
+Return nil when START is not below END.
 `insert-file-contents-literally' seeks on a local file, so a range
 read costs the bytes that the caller asks for and never the whole
 file."
@@ -276,7 +277,7 @@ when the file is too small to hold a Parquet tail."
 
 (defun tired--parquet-count (string)
   "Return the row count of the Thrift `FileMetaData' in STRING, or nil.
-Stop at field 3, so the schema and the row groups stay unread.
+Skip the schema and stop at field 3, so the row groups stay unread.
 Signal `tired--thrift-eof' when STRING ends before the count."
   (let ((reader (tired--thrift-create :string string))
         (previous 0)

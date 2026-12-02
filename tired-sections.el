@@ -451,7 +451,7 @@ faces that the buffer fontification gave it."
 (defun tired--treesit-label (node kind spec)
   "Return the label for NODE of KIND under SPEC.
 SPEC may name a `:label' function.  Without one, use the first
-`:fields' entry that NODE carries and fall back to KIND alone."
+`:fields' entry that NODE carries and fall back to `?' for the name."
   (if-let* ((function (plist-get spec :label)))
       (funcall function node kind)
     (format "%s %s" kind
@@ -568,9 +568,9 @@ KIND stays unused.  The text keeps the faces that
 (defun tired-file-sections-rust (_path)
   "Return the items of the current Rust buffer as section plists.
 The buffer already holds the file, so the handler ignores PATH.
-Read functions, structs, enums, traits, impl blocks, modules,
-constants and macros through tree-sitter.  Return nil when the
-Rust grammar is missing."
+Read functions, structs, enums, unions, traits, impl blocks, modules,
+type aliases, constants, statics and macros through tree-sitter.
+Return nil when the Rust grammar is missing."
   (tired--treesit-sections tired--rust-section-spec))
 
 (defun tired-file-sections-markdown (_path)
@@ -665,7 +665,7 @@ of the file, so a local variable and a class attribute stay out."
   "Tree-sitter section spec for a Python file.")
 
 (defun tired-file-sections-python (_path)
-  "Return the classes, defs and constants of the current Python buffer.
+  "Return the classes, defs and module-level assignments of this Python buffer.
 The buffer already holds the file, so the handler ignores PATH.
 Read every class and def through tree-sitter and indent a member by
 the class or def that holds it.  A module-level assignment becomes a
@@ -678,14 +678,14 @@ Return nil when the Python grammar is missing."
     (tired--treesit-sections spec)))
 
 (defvar tired--go-type-starts nil
-  "Hash table of every Go type name of the current buffer.
+  "Hash table of every top-level Go type name of the current buffer.
 The value is the start of the `type_spec' node, so a method indents
 under a type that the file declares above it.
 `tired-file-sections-go' binds the variable to nil for one parse, and
 `tired--go-type-start' fills it on first use.")
 
 (defun tired--go-collect-type-starts ()
-  "Return a hash table from each Go type name of the buffer to its start.
+  "Return a hash table from each top-level Go type name to its start.
 The value of a name is the start of its `type_spec' node, so every
 name of one `type' block has its own position."
   (let ((root (treesit-buffer-root-node 'go))
@@ -1134,13 +1134,13 @@ chooses the window itself."
 (defun tired-file-sections-sqlite (path)
   "Return the tables and columns of the SQLite database at PATH.
 The handler uses the built-in `sqlite' support, so it needs no
-external tool.  Each table is a section and its columns follow one
-level deeper.  A database has no lines, so a section carries a
-synthetic ordinal and its action opens the table in `sqlite-mode'.
-A table section also carries the number of rows that the table
-holds, so the Elements column answers for it.  Return nil when
-Emacs lacks SQLite support or when PATH holds no readable
-database."
+external tool.  Each table and view is a section and its columns
+follow one level deeper.  A database has no lines, so a section
+carries a synthetic ordinal and its action opens the table or view
+in `sqlite-mode'.  A table or view section also carries the number
+of rows that it holds, so the Elements column answers for it.
+Return nil when Emacs lacks SQLite support or when PATH holds no
+readable database."
   (when (and (fboundp 'sqlite-available-p) (sqlite-available-p))
     (condition-case nil
         (let ((db (sqlite-open path t))
@@ -1199,9 +1199,10 @@ and it inherits `font-lock-keyword-face'."
 
 (defun tired--parquet-field-label (field)
   "Return the label for the schema FIELD plist of one Parquet field.
-FIELD carries the keys of `tired-parquet-schema'.  Paint the name,
-the physical type, the logical type and each repetition keyword with
-its own face, so a field row reads like a declaration."
+FIELD is one field plist from the `:schema' list of
+`tired-parquet-schema'.  Paint the name, the physical type, the
+logical type and each repetition keyword with its own face, so a
+field row reads like a declaration."
   (declare (side-effect-free t))
   (let ((tokens nil)
         (type (plist-get field :physical))
@@ -1393,8 +1394,8 @@ text."
 
 (defun tired--tar-member-name (name)
   "Return the archive member NAME as a plain relative path, or nil.
-Drop a leading dot and a trailing slash, and reject the archive root
-and a name that leaves the archive."
+Drop a leading `./' and trailing slashes, and reject the archive
+root and a name that leaves the archive."
   (declare (pure t) (side-effect-free t))
   (let ((name (replace-regexp-in-string
                "\\`\\./" "" (tired--tar-plain-text name))))
@@ -1428,7 +1429,7 @@ An archive ends with a block of NUL bytes."
 
 (defun tired--tar-entries ()
   "Return the members of the tar archive in the current buffer.
-Each value is a plist with `:name', `:size', `:type', `:offset' and
+Each member is a plist with `:name', `:size', `:type', `:offset' and
 `:link'.  Read the 512-byte headers, and follow the GNU long-name and
 the pax extended headers that change a name, a size or a link.  The
 buffer must hold the raw bytes of the archive."
@@ -1549,9 +1550,8 @@ such member, or when the member is a directory or a link."
       (kill-buffer buffer))))
 
 (defun tired--tar-open-member (section member &optional other-window)
-  "Visit, from SECTION's archive, the archive member MEMBER.
-Extract the member to a temporary file first.  OTHER-WINDOW shows the
-file in another window."
+  "Extract SECTION's archive member MEMBER and visit it.
+OTHER-WINDOW shows the file in another window."
   (let ((file (tired--tar-extract (tired-section-path section) member)))
     (if other-window
         (find-file-other-window file)
@@ -1684,9 +1684,8 @@ buffer holds no schematic."
 
 (defun tired--kicad-component-p (plist)
   "Return non-nil when the KiCad symbol PLIST holds a real part.
-Drop a virtual symbol, whose reference starts with `#' and whose
-library sits in a `power' library, because such a symbol names a net
-and never a part."
+Drop a symbol whose reference starts with `#' or whose library is a
+`power' library, because such a symbol is not a real part."
   (declare (pure t) (side-effect-free t))
   (let ((reference (plist-get plist :reference)))
     (and reference
@@ -1706,10 +1705,10 @@ and never a part."
   "Return the placed symbols of the current KiCad schematic as sections.
 The buffer already holds the file, so the handler ignores PATH.  A
 symbol section stands for one placed unit, so a multi-unit part takes
-one row per unit.  A virtual symbol, whose reference starts with `#'
-and whose library sits in `power', stays out, because it stands for a
-net.  The label holds the reference, the value and the footprint, and
-the section points at the line of its symbol."
+one row per unit.  A symbol whose reference starts with `#' or whose
+library sits in `power' stays out, because it is not a real part.
+The label holds the reference, the value and the footprint, and the
+section points at the line of its symbol."
   (let ((symbols (seq-filter #'tired--kicad-component-p
                              (tired--kicad-symbol-plists))))
     (when symbols

@@ -313,7 +313,7 @@ name cell alone."
     (tired-sort-row-entry row)))
 
 (defmacro tired-test--with-trash (&rest body)
-  "Run BODY with a private trash directory and an empty undo stack."
+  "Run BODY with a private trash directory and empty undo and redo stacks."
   (declare (indent 0) (debug t))
   `(let ((tired-trash-directory
           (file-name-as-directory (make-temp-file "tired-test-trash-" t)))

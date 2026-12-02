@@ -102,7 +102,7 @@ The head job runs first.")
   "Timer that repaints the buffers in `tired--queue-dirty'.")
 
 (defun tired--queue-index-key (job)
-  "Return the key that `tired--queue-index' maps to JOB.
+  "Return the key that maps to JOB in `tired--queue-index'.
 The kind joins the key, so a size walk and an element count of one
 directory stay two jobs."
   (declare (pure t) (side-effect-free t))
@@ -162,7 +162,7 @@ Return JOB when it joins the queue, and nil when it does not."
         (tired--queue-drop job)))))
 
 (defun tired--queue-forget-current ()
-  "Drop every idle job that the current buffer owns.
+  "Drop the current buffer as an owner and drop orphaned jobs.
 `kill-buffer-hook' runs this, because a dead buffer never repaints."
   (tired--queue-forget-buffer (current-buffer)))
 
@@ -193,10 +193,10 @@ chain and after five seconds with an idle chain.")
 
 (defconst tired--queue-busy-delay 0.1
   "Seconds between two passes while a key waits.
-A pass that a keystroke stops costs no step, and the pass that
-follows costs another 0.02 seconds of waiting, so a burst of typing
-would arm forty timers per second.  The longer gap keeps a user who
-types cheap.")
+A pass that a keystroke stops costs no step.  With the ordinary
+`tired--queue-delay', the next pass would follow after 0.02 seconds,
+so a burst of typing would arm fifty timers per second.  The longer
+gap reduces timer churn while the user types.")
 
 (defun tired--queue-run ()
   "Advance the queue until every job spends its budget or a key waits.
@@ -259,7 +259,7 @@ because a ripe idle timer starves every subprocess of its output."
                        #'tired--queue-wake))))
 
 (defun tired--queue-wake ()
-  "Run one idle queue pass unless input waits.
+  "Run one queue pass unless input waits.
 A normal timer fires while Emacs reads a command too, so the gate
 sends the pass back to `tired--queue-schedule' when a key waits."
   (setq tired--queue-timer nil)
