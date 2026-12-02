@@ -1010,6 +1010,141 @@ carries the process id.  A set option wins."
       (tired-undo)
       (should (file-regular-p (expand-file-name "alpha.txt" root))))))
 
+(ert-deftest tired-delete-now-updates-the-cache-without-a-read ()
+  "An immediate delete drops the entry from the tables and reads no directory."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (tired-test--goto "alpha.txt")
+      (cl-letf (((symbol-function 'tired--read-tables)
+                 (lambda (&rest _) (ert-fail "re-read the tables"))))
+        (tired-delete-now))
+      (should-not (file-exists-p (expand-file-name "alpha.txt" root)))
+      (should-not (member "alpha.txt" (tired-test--names)))
+      (should-not (gethash "alpha.txt"
+                           (gethash (tired--path-key root) tired--tables))))))
+
+(ert-deftest tired-delete-now-drops-an-inserted-directory-table ()
+  "Deleting an inserted directory drops its table and its rows."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (tired-test--goto "sub")
+      (tired-insert-subdir)
+      (let ((key (tired--path-key (expand-file-name "sub" root))))
+        (should (gethash key tired--tables))
+        (should (gethash key tired--inserted))
+        (tired-test--goto "sub")
+        (tired-delete-now)
+        (should-not (gethash key tired--tables))
+        (should-not (gethash key tired--inserted))
+        (should-not (member "sub" (tired-test--names)))))))
+
+(ert-deftest tired-delete-refreshes-only-affected-buffers ()
+  "A delete refreshes a buffer that lists the removed path alone."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (let ((unrelated (file-name-as-directory
+                        (make-temp-file "tired-test-unrelated-" t))))
+        (unwind-protect
+            (progn
+              (tired root)
+              (tired-test--goto "sub")
+              (tired-insert-subdir)
+              (let ((affected (tired-noselect (expand-file-name "sub" root)))
+                    (other (tired-noselect unrelated)))
+                (unwind-protect
+                    (progn
+                      (tired-test--goto "inner.txt")
+                      (let ((refreshed nil)
+                            (original (symbol-function 'tired-refresh)))
+                        (cl-letf (((symbol-function 'tired-refresh)
+                                   (lambda (&rest args)
+                                     (push (current-buffer) refreshed)
+                                     (apply original args))))
+                          (tired-delete-now))
+                        (should (memq affected refreshed))
+                        (should-not (memq other refreshed))))
+                  (kill-buffer other))))
+          (delete-directory unrelated t))))))
+
+(ert-deftest tired-copy-refreshes-source-and-destination-buffers ()
+  "Copy refreshes the buffers that show the source and the destination."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (let ((dest (file-name-as-directory
+                   (make-temp-file "tired-test-dest-" t)))
+            (unrelated (file-name-as-directory
+                        (make-temp-file "tired-test-unrelated-" t))))
+        (unwind-protect
+            (progn
+              (tired root)
+              (tired-test--goto "sub")
+              (tired-insert-subdir)
+              (let ((source (tired-noselect (expand-file-name "sub" root)))
+                    (destination (tired-noselect dest))
+                    (other (tired-noselect unrelated)))
+                (unwind-protect
+                    (progn
+                      (tired-test--goto "inner.txt")
+                      (let ((refreshed nil)
+                            (original (symbol-function 'tired-refresh)))
+                        (cl-letf (((symbol-function 'tired-refresh)
+                                   (lambda (&rest args)
+                                     (push (current-buffer) refreshed)
+                                     (apply original args))))
+                          (tired-copy dest))
+                        (should (file-regular-p
+                                 (expand-file-name "inner.txt" dest)))
+                        (should (memq source refreshed))
+                        (should (memq destination refreshed))
+                        (should-not (memq other refreshed))))
+                  (kill-buffer source)
+                  (kill-buffer destination)
+                  (kill-buffer other))))
+          (delete-directory dest t)
+          (delete-directory unrelated t))))))
+
+(ert-deftest tired-move-refreshes-source-and-destination-buffers ()
+  "Move refreshes the buffers that show the source and the destination."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (let ((dest (file-name-as-directory
+                   (make-temp-file "tired-test-dest-" t)))
+            (unrelated (file-name-as-directory
+                        (make-temp-file "tired-test-unrelated-" t))))
+        (unwind-protect
+            (progn
+              (tired root)
+              (tired-test--goto "sub")
+              (tired-insert-subdir)
+              (let ((source (tired-noselect (expand-file-name "sub" root)))
+                    (destination (tired-noselect dest))
+                    (other (tired-noselect unrelated)))
+                (unwind-protect
+                    (progn
+                      (tired-test--goto "inner.txt")
+                      (let ((refreshed nil)
+                            (original (symbol-function 'tired-refresh)))
+                        (cl-letf (((symbol-function 'tired-refresh)
+                                   (lambda (&rest args)
+                                     (push (current-buffer) refreshed)
+                                     (apply original args))))
+                          (tired-move dest))
+                        (should-not (file-exists-p
+                                     (expand-file-name "inner.txt"
+                                                       (expand-file-name "sub" root))))
+                        (should (file-regular-p
+                                 (expand-file-name "inner.txt" dest)))
+                        (should (memq source refreshed))
+                        (should (memq destination refreshed))
+                        (should-not (memq other refreshed))))
+                  (kill-buffer source)
+                  (kill-buffer destination)
+                  (kill-buffer other))))
+          (delete-directory dest t)
+          (delete-directory unrelated t))))))
+
 (ert-deftest tired-delete-handles-nested-selection ()
   "Delete removes a directory and its selected child, and undo restores both."
   (tired-test--with-fixture

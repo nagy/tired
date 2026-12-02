@@ -814,6 +814,16 @@ costs one redraw and not one per character."
     (should-not tired--selection)
     (should (zerop (tired-test--overlay-count 'tired-selection)))))
 
+(ert-deftest tired-targets-skip-the-row-walk-without-a-selection ()
+  "A command on the row at point walks no row for an empty selection."
+  (tired-test--with-fixture
+    (tired root)
+    (tired-test--goto "alpha.txt")
+    (cl-letf (((symbol-function 'tired--display-rows)
+               (lambda (&rest _) (ert-fail "walked the rows"))))
+      (should (equal (mapcar #'tired-entry-name (tired--targets))
+                     '("alpha.txt"))))))
+
 (ert-deftest tired-select-all-selects-visible-entries ()
   "Selecting all covers exactly the visible entries."
   (tired-test--with-fixture
@@ -4186,6 +4196,23 @@ Before the cache, the name column width walked the tree and the
 printer walked it again, so a redraw cost two walks."
   (tired-test--with-fixture
     (tired root)
+    (let ((calls 0)
+          (original (symbol-function 'tired--display-rows)))
+      (cl-letf (((symbol-function 'tired--display-rows)
+                 (lambda (&optional visible-only)
+                   (setq calls (1+ calls))
+                   (funcall original visible-only))))
+        (tired--redraw))
+      (should (= calls 1)))))
+
+(ert-deftest tired-redraw-walks-once-for-an-empty-listing ()
+  "An empty visible listing still builds its row list only once.
+`tired--rows' is nil for an empty listing, so `tired--rows-ready'
+must keep the width pass, the print and the size queue from walking
+the tree again."
+  (tired-test--with-fixture
+    (tired root)
+    (setq tired--filter "no entry matches this")
     (let ((calls 0)
           (original (symbol-function 'tired--display-rows)))
       (cl-letf (((symbol-function 'tired--display-rows)

@@ -493,11 +493,14 @@ target, because a copy or a move into that directory would change
 nothing.  A batch whose targets reach one destination signals an
 error before the command touches the disk, because one undo cannot
 put two sources back.  =M-x tired-undo= undoes a copy and a move.  Set
-=tired-dwim-target= to nil to keep the minibuffer question.  A copy,
-a move or a deletion refreshes every Tired buffer, so the destination
-window of a dwim copy shows the new entry at once and no wait for the
-file notification follows.  A listing that the command did not change
-keeps its printed rows, because the entries still match.
+=tired-dwim-target= to nil to keep the minibuffer question.  A copy or
+a move refreshes the buffers that show the source or the destination,
+and a deletion refreshes the buffers that show the removed paths, so
+the destination window of a dwim copy shows the new entry at once and
+no wait for the file notification follows.  A buffer that the command
+did not touch keeps its printed rows.  A successful deletion updates
+the current listing from its cached entries, so the command reads no
+directory entries again.
 
 Every command prints one line that names the verb, the count and the
 destination.  A failed target joins that line with its path, and the

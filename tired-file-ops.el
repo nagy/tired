@@ -33,7 +33,15 @@
 ;;   first, then clears the selection, refreshes, repairs point and
 ;;   reports one line.  A row that leaves the listing under point keeps
 ;;   its line, and otherwise point takes the row below the nearest row
-;;   that stays above it.
+;;   that stays above it.  REFRESH-PATHS names the changed paths that
+;;   another buffer may show, and REFRESH-FUNCTION updates the current
+;;   buffer from the successful paths alone, as a delete does.
+;; - `tired--refresh-buffers' takes the changed paths and refreshes only
+;;   a buffer that reads one of them, its parent directory or a
+;;   directory below it.  `tired--buffer-affected-p' asks
+;;   `tired--watch-paths', so an unrelated listing costs nothing and a
+;;   copy still reaches the destination window.  A nil path list keeps
+;;   the all-buffer refresh for undo and redo.
 ;; - A command prints exactly one line through `message` and no
 ;;   `display-warning' beside it.  `tired--report-operation' builds it
 ;;   for copy, move, delete and commit.
@@ -128,7 +136,13 @@
 ;;   `tired--delete-targets', so the trash move, the single undo action
 ;;   and the report line stay in one place.  `tired-delete-now' ignores
 ;;   `tired-delete-delay' and never touches the flag set, because the
-;;   option governs the next `tired-delete' alone.
+;;   option governs the next `tired-delete' alone.  The shared body
+;;   passes a refresh function that drops the removed paths from the
+;;   tables and redraws, so a delete reads no directory.
+;;   `tired--forget-deleted-path' removes the parent entry, an inserted
+;;   subtree and the expansion, section and fold state, and the caller
+;;   bumps `tired--collapse-generation' so a collapsed chain checks its
+;;   stamps again.
 
 ;;; Code:
 
@@ -249,18 +263,6 @@ cycle of one action and the trash holds one entry per path."
       slots
     (cons (cons target (tired--trash-name target)) slots)))
 
-(defun tired--refresh-buffers (&optional skip)
-  "Refresh every live Tired buffer, except SKIP.
-A listing keeps its printed rows while the disk changed no stamp,
-so a refresh of a buffer without a changed path costs one stamp
-pass.  SKIP names the buffer that the caller refreshed itself, as
-`tired--apply-to-targets' does."
-  (dolist (buffer (buffer-list))
-    (unless (eq buffer skip)
-      (with-current-buffer buffer
-        (when (and (derived-mode-p 'tired-mode) tired--directory)
-          (ignore-errors (tired-refresh)))))))
-
 (defun tired--push-undo (description undo redo)
   "Record DESCRIPTION on the undo stack with UNDO and REDO as its two sides.
 When `tired-undo-push-functions' is non-nil, those functions take
@@ -338,6 +340,41 @@ first failed path."
         (parent (tired--path-key parent)))
     (or (equal path parent)
         (string-prefix-p (file-name-as-directory parent) path))))
+
+(defun tired--buffer-affected-p (paths)
+  "Return non-nil when the current listing reads one of PATHS.
+A listing reads its root, its inserted directories, its expanded
+files and the levels of its collapsed chains, which
+`tired--watch-paths' lists.  A changed path affects the listing when
+that set holds the parent directory of the path, the path itself, or
+a directory below it."
+  (let ((reads (tired--watch-paths)))
+    (cl-some
+     (lambda (path)
+       (let ((key (tired--path-key path))
+             (parent (tired--path-key
+                      (file-name-directory (directory-file-name path)))))
+         (cl-some (lambda (read)
+                    (let ((read (tired--path-key read)))
+                      (or (equal read parent)
+                          (tired--path-under-p read key))))
+                  reads)))
+     paths)))
+
+(defun tired--refresh-buffers (&optional skip paths)
+  "Refresh every live Tired buffer, except SKIP.
+PATHS nil refreshes every buffer.  Otherwise refresh only a buffer
+that reads one of PATHS, its parent directory or a directory below
+it, so an unrelated listing costs nothing.  SKIP names the buffer
+that the caller refreshed itself, as `tired--apply-to-targets' does."
+  (dolist (buffer (buffer-list))
+    (unless (eq buffer skip)
+      (with-current-buffer buffer
+        (when (and (derived-mode-p 'tired-mode)
+                   tired--directory
+                   (or (null paths)
+                       (tired--buffer-affected-p paths)))
+          (ignore-errors (tired-refresh)))))))
 
 (defun tired--rename-file-buffer (path target)
   "Point the buffer that visits PATH at TARGET.
@@ -417,16 +454,24 @@ no longer shows leaves point where the refresh put it."
      ((null row)
       (goto-char (point-min))))))
 
-(defun tired--apply-to-targets (verb place function &optional paths keep-selection)
+(defun tired--apply-to-targets (verb place function &optional paths keep-selection
+                                     refresh-paths refresh-function)
   "Act on VERB's targets at PLACE and clear the selection.
 Call FUNCTION with each target path.  PATHS names the paths to act on,
 and a nil value reads the targets of the
 command.  KEEP-SELECTION non-nil leaves the transient selection as it
 stands, because a deletion timer owns its rows and the user never
-selected them.  The command prints one line that names the count, the
-destination and the first failed path.  Deepest paths run first, so a
-selection that holds a directory and its children reaches the
-children first.  A failure does not stop the remaining targets.
+selected them.  REFRESH-PATHS names the changed paths that another
+Tired buffer may show, and a nil value uses the paths that
+succeeded.  REFRESH-FUNCTION refreshes the current buffer with the
+successful paths instead of `tired-refresh', so a delete updates the
+cached tables without a directory read.  A failure falls back to
+`tired-refresh', because a half-moved path may differ from the
+tables.  The command prints one line that names the count, the
+destination and the first failed path.
+Deepest paths run first, so a selection that holds a directory and
+its children reaches the children first.  A failure does not stop
+the remaining targets.
 A command that removed the row at point moves point to the row
 below the nearest row that stays above it, so a removed block
 above point does not push point down.  A row that leaves the
@@ -434,9 +479,10 @@ listing under point keeps its line through the refresh, so a
 collapsed chain row that still shows a path under a removed leaf
 keeps focus.  A shorter listing clamps point to its last row,
 never to the first line.  Refresh the listing and the other Tired
-buffers, because the destination may belong to another window.  A
-name edit holds the buffer text, so the command signals a user error
-there, because its redraw would draw nothing."
+buffers that the changed paths touch, because the destination may
+belong to another window.  A name edit holds the buffer text, so the
+command signals a user error there, because its redraw would draw
+nothing."
   (when tired--name-edit
     (user-error "Commit or abort the name edit first"))
   (let ((paths (or paths (mapcar #'tired-entry-path (tired--targets)))))
@@ -447,6 +493,7 @@ there, because its redraw would draw nothing."
                 (lambda (a b) (> (length a) (length b)))))
     (let* ((done 0)
            (failures nil)
+           (successes nil)
            (point-row (tired--row-at-point))
            (anchor (tired--surviving-row-above point-row paths)))
       (dolist (path paths)
@@ -454,15 +501,29 @@ there, because its redraw would draw nothing."
             (progn (funcall function path)
                    (setq done (1+ done)))
           (error (push (cons path (error-message-string err)) failures))))
+      (let ((failed (make-hash-table :test #'equal)))
+        (dolist (failure failures)
+          (puthash (car failure) t failed))
+        (setq successes
+              (cl-remove-if (lambda (path) (gethash path failed)) paths)))
       (unless keep-selection
         (tired--clear-selection))
-      (tired-refresh)
+      ;; A failure can leave a half-moved path, so only a clean run takes
+      ;; the incremental refresh.  A failure reads the disk again.
+      (if (and refresh-function (null failures))
+          (funcall refresh-function successes)
+        (tired-refresh))
       ;; A command reaches the listing of another window, because a
       ;; copy or a move writes into a directory that the dwim target
-      ;; or the minibuffer question named.  That window holds no watch
-      ;; on a path that it does not list yet, so it takes the same
-      ;; stamp check here.
-      (tired--refresh-buffers (current-buffer))
+      ;; or the minibuffer question named.  Refresh a buffer that
+      ;; reads a changed path, and leave an unrelated one alone.  A
+      ;; failure widens the set to every target, because a half-moved
+      ;; path may have changed a directory that the successes miss.
+      (let ((changed-paths (if failures
+                               (or refresh-paths paths)
+                             (or refresh-paths successes))))
+        (when changed-paths
+          (tired--refresh-buffers (current-buffer) changed-paths)))
       (unless (tired--row-position point-row)
         (tired--goto-row-below anchor))
       (deactivate-mark)
@@ -628,6 +689,12 @@ restore two sources that share a destination."
         (puthash key path seen)
         (puthash path target plan)))))
 
+(defun tired--plan-targets (plan)
+  "Return the destination paths of PLAN, a table from source to target."
+  (let (targets)
+    (maphash (lambda (_source target) (push target targets)) plan)
+    (nreverse targets)))
+
 (defun tired-copy (directory)
   "Copy the targets into DIRECTORY.
 Interactively, when `tired-dwim-target' holds and another window of
@@ -648,6 +715,7 @@ The copy never calls a shell."
   (let* ((destination (file-name-as-directory (expand-file-name directory)))
          (paths (mapcar #'tired-entry-path (tired--targets)))
          (plan (tired--destination-plan paths destination))
+         (targets (tired--plan-targets plan))
          (created nil)
          (trashed nil)
          (slots nil))
@@ -668,7 +736,9 @@ The copy never calls a shell."
               (ignore-errors (tired--restore-path previous target)))
             (signal err)))
          (push target created)))
-     paths)
+     paths
+     nil
+     (append paths targets))
     (when created
       (tired--push-undo
        (format "copy into %s"
@@ -714,6 +784,7 @@ command changes the disk.  The move never calls a shell."
                      (or (and full-path (file-name-directory full-path))
                          destination)))
          (plan (tired--destination-plan sources directory full-path))
+         (targets (tired--plan-targets plan))
          (moved nil)
          (trashed nil))
     (tired--apply-to-targets
@@ -735,7 +806,9 @@ command changes the disk.  The move never calls a shell."
               (ignore-errors (tired--restore-path previous target)))
             (signal err)))
          (push (cons target path) moved)))
-     sources)
+     sources
+     nil
+     (append sources targets))
     (when moved
       (tired--push-undo
        (format "move to %s"
@@ -1163,6 +1236,62 @@ that failed.  One undo action holds the whole commit, so
      (lambda () (tired--undo-delete trashed))
      (lambda () (tired--redo-delete trashed)))))
 
+(defun tired--forget-deleted-path (path)
+  "Drop PATH from the listing tables after a successful removal.
+Remove its entry from the parent table, drop an inserted subtree,
+and clear the expansion, section and fold state of PATH and of any
+path below it.  The caller bumps `tired--collapse-generation', so a
+collapsed chain that reached PATH checks its stamps again."
+  (let* ((key (tired--path-key path))
+         (parent (tired--path-key (file-name-directory key)))
+         (name (file-name-nondirectory key))
+         (table (and (hash-table-p tired--tables)
+                     (gethash parent tired--tables))))
+    (when table
+      (remhash name table))
+    (when (hash-table-p tired--inserted)
+      (tired--forget-inserted key))
+    (when (hash-table-p tired--expanded)
+      (let (gone)
+        (maphash (lambda (other _ignore)
+                   (when (tired--path-under-p other key)
+                     (push other gone)))
+                 tired--expanded)
+        (dolist (other gone)
+          (remhash other tired--expanded))))
+    (when (hash-table-p tired--sections)
+      (let (gone)
+        (maphash (lambda (other _ignore)
+                   (when (tired--path-under-p other key)
+                     (push other gone)))
+                 tired--sections)
+        (dolist (other gone)
+          (remhash other tired--sections))))
+    (when (hash-table-p tired--folded)
+      (let (gone)
+        (maphash (lambda (section-key _ignore)
+                   (when (tired--path-under-p (car section-key) key)
+                     (push section-key gone)))
+                 tired--folded)
+        (dolist (section-key gone)
+          (remhash section-key tired--folded))))))
+
+(defun tired--refresh-after-delete (paths)
+  "Refresh the current listing after PATHS left the disk.
+Remove the entries from the cached tables and redraw, so the
+refresh reads no directory.  The caller refreshes the other buffers
+that the paths touch."
+  (when paths
+    (dolist (path paths)
+      (tired--forget-deleted-path path))
+    (setq tired--collapse-generation (1+ tired--collapse-generation))
+    (tired--size-drop-stale tired--directory)
+    (tired--size-cache-prune)
+    (setq tired--size-forced (float-time))
+    (when tired--elements-prune-function
+      (funcall tired--elements-prune-function))
+    (tired--refresh-redraw)))
+
 (defun tired--delete-targets (&optional paths keep-selection)
   "Move PATHS into the trash and push one undo action.
 A nil PATHS reads the targets of the command.  KEEP-SELECTION non-nil
@@ -1175,7 +1304,10 @@ restores every removed path, and one line reports the removal."
      (lambda (path)
        (push (cons (tired--trash-move path) path) trashed))
      paths
-     keep-selection)
+     keep-selection
+     nil
+     (lambda (successes)
+       (tired--refresh-after-delete successes)))
     (tired--record-delete trashed)))
 
 (defun tired-delete-flagged (paths)

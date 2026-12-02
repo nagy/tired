@@ -78,7 +78,8 @@
 ;;   window width in `tired--name-column-window-width', so a resize
 ;;   check costs one `window-width' call.  `tired--rows' belongs to one
 ;;   redraw alone: the filter, the insert set and the fold set change
-;;   without a refresh.
+;;   without a refresh.  `tired--rows-ready' tells an empty redraw from
+;;   no redraw, so an empty listing walks the tree once.
 ;; - `tired-refresh' compares `tired--shown-stamps' with
 ;;   `tired--listing-stamps' first, so a listing that keeps every stamp
 ;;   reads no directory.  A path whose change reaches a printed row
@@ -99,9 +100,11 @@
 ;;   then reads the selection, the region and the row at point, so
 ;;   every command body reads that function.  `tired--selection-targets'
 ;;   reads the same rows and changes nothing, so a menu :active form and
-;;   an interactive spec call it.  A region reads point and mark and
-;;   never `region-end', because a linewise evil range ends with the
-;;   newline of the row at point.
+;;   an interactive spec call it.  `tired--selected-entries' walks no
+;;   row while the selection is empty, so a command on the row at point
+;;   pays nothing for the selection lookup.  A region reads point and
+;;   mark and never `region-end', because a linewise evil range ends
+;;   with the newline of the row at point.
 ;; - A command that changes the selection calls `tired--set-selection'
 ;;   and then `tired--selection-changed', which repaints the rows,
 ;;   restarts the deletion countdown and updates the mode line.  No
@@ -1062,6 +1065,12 @@ region and rebuilds the cache when the two differ.")
 the name column width and the printed rows read one list instead of
 two.  The value is nil outside a redraw, so any other caller walks
 the tree itself and never sees a stale row set.")
+
+(defvar-local tired--rows-ready nil
+  "Non-nil while `tired--rows' holds the rows of the current redraw.
+An empty listing sets `tired--rows' to nil, so this flag keeps
+`tired--visible-rows' from walking the tree again.  The flag is nil
+outside a redraw, so any other caller walks the tree itself.")
 
 (defvar-local tired--subtree-starts []
   "Vector of buffer positions that start a subtree.
@@ -2101,8 +2110,11 @@ below the last row, adds nothing."
 (defun tired--visible-rows ()
   "Return the visible (ROW . DEPTH) conses of the current listing.
 Inside a redraw the value comes from `tired--rows', so the tree
-walks once.  Outside a redraw the function walks the tree itself."
-  (or tired--rows (tired--display-rows t)))
+walks once, even when the listing holds no visible row.  Outside a
+redraw the function walks the tree itself."
+  (if tired--rows-ready
+      tired--rows
+    (tired--display-rows t)))
 
 (defun tired--visible-entries ()
   "Return the entries that are currently shown, in display order.
@@ -3761,12 +3773,15 @@ reaches the user."
        (gethash (tired-entry-path entry) tired--selection-set)))
 
 (defun tired--selected-entries ()
-  "Return the selected entries in display order."
-  (delq nil
-        (mapcar (lambda (row)
-                  (let ((entry (car row)))
-                    (and (tired--selected-p entry) entry)))
-                (tired--display-rows nil))))
+  "Return the selected entries in display order.
+An empty selection walks no row, so a command that acts on the row
+at point pays nothing for the selection lookup."
+  (when tired--selection
+    (delq nil
+          (mapcar (lambda (row)
+                    (let ((entry (car row)))
+                      (and (tired--selected-p entry) entry)))
+                  (tired--display-rows nil)))))
 
 (defun tired--entry-size (entry)
   "Return the byte count that ENTRY adds to a total.
@@ -4435,28 +4450,26 @@ directory rows and the idle queue fills the size cells."
                           (tired--below-last-row-p mark-at)))
          (views (tired--window-views)))
     (setq tired--hidden-total (tired--count-hidden))
-    (setq tired--rows (tired--display-rows t))
-    (let ((tired--name-cells (make-hash-table :test #'eq)))
-      (unwind-protect
-        (progn
-          (setq tabulated-list-format
-                (tired--format (tired--name-column-width window)))
-          (tabulated-list-init-header)
-          (setq tired--header-base header-line-format)
-          (setq header-line-format
-                (let ((title (tired--header-title)))
-                  (if (string-empty-p title)
-                      tired--header-base
-                    (list (propertize title 'face 'bold)
-                          "  "
-                          tired--header-base))))
-          (tabulated-list-print t)
-          (setq tired--subtree-starts
-                (tired--subtree-start-positions tired--rows))
-          (when tired--elements-queue-function
-            (funcall tired--elements-queue-function))
-          (tired--size-queue))
-        (setq tired--rows nil)))
+    (let ((tired--rows (tired--display-rows t))
+          (tired--rows-ready t)
+          (tired--name-cells (make-hash-table :test #'eq)))
+      (setq tabulated-list-format
+            (tired--format (tired--name-column-width window)))
+      (tabulated-list-init-header)
+      (setq tired--header-base header-line-format)
+      (setq header-line-format
+            (let ((title (tired--header-title)))
+              (if (string-empty-p title)
+                  tired--header-base
+                (list (propertize title 'face 'bold)
+                      "  "
+                      tired--header-base))))
+      (tabulated-list-print t)
+      (setq tired--subtree-starts
+            (tired--subtree-start-positions tired--rows))
+      (when tired--elements-queue-function
+        (funcall tired--elements-queue-function))
+      (tired--size-queue))
     (cond
      ((tired--goto-entry point-entry)
       (tired--goto-name-offset point-offset))
