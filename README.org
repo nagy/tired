@@ -24,7 +24,7 @@ Tired requires Emacs 31.1 or later.
 - Sort, filter, narrow, and read recursive directory sizes and element
   counts in idle time
 - Refresh on directory changes, use the mouse and the menu bar, and
-  add optional Evil, Embark and Magit integration
+  add optional Evil, Embark, Magit and Nix flake integration
 - Export the visible listing as CSV, aligned text or =rclone lsjson=
   JSON
 
@@ -1626,6 +1626,49 @@ Evil keeps its own mouse handling.  =down-mouse-1= runs
 double click selects text at the pointer.  Normal state keeps the
 middle button on the Tired command, because a read-only listing has
 nothing to paste.  Use =TAB= to toggle a row.
+
+*** Nix flake packages
+
+A listing can show the package outputs of the flake that its root
+directory holds.  The group comes from
+[[https://github.com/nagy/nixos.el][nixos.el]] and its
+=nixos-flake-package-paths=.
+
+#+begin_src elisp
+  (require 'tired-nixos)
+  (setopt tired-nixos-flake-packages t)
+#+end_src
+
+The packages print below the directory listing, after one empty line,
+and each row reads like a symbolic link to the nix store:
+
+#+begin_src fundamental
+  flake.nix
+  src/
+
+  hello -> /nix/store/7x1…-hello
+#+end_src
+
+The rows appear only in the buffer of a root directory that holds
+=flake.nix=, and a filtered or narrowed listing hides them.  The
+listing prints first and the group follows, because the evaluation
+rides the idle queue.
+
+A package that fails to evaluate prints no row.  The failure stays in
+the buffer, so a redraw costs no second call, and an edited
+=flake.nix= or a new =flake.lock= evaluates the flake again.  A flake
+that evaluates to nothing reports one warning, because no row can
+explain it.  =M-x tired-clear-caches= drops the records too, so the
+next redraw evaluates again.
+
+Nothing is built.  The arrow shows the store path that a build would
+produce, so a package that no build reached names a path that does not
+exist yet.  Only the current system appears, as =nixos-system= names
+it.
+
+nixos.el is optional, and the module loads without it.  Without it the
+group stays empty.  Set =tired-nixos-flake-packages= back to nil and
+refresh the listing to drop the group.
 
 *** Running a command at point
 

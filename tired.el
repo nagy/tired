@@ -311,6 +311,10 @@ the window, so a jump lands on that row and not near an edge."
 
 ;;; Cache
 
+;; `tired-nixos' is optional, so its cache goes through a declaration
+;; and an `fboundp' guard.
+(declare-function tired-nixos-clear-cache "tired-nixos" ())
+
 ;;;###autoload
 (defun tired-clear-caches ()
   "Drop every cached directory size, file size, element count and section.
@@ -320,7 +324,8 @@ Both the windowed caches and the permanent caches of
 again.  Every Tired buffer redraws, and a shown listing queues the
 counts that it shows.  The parsed sections of every Tired buffer
 empty too, so a path that a new handler or a new handler option
-reaches parses again.
+reaches parses again.  A loaded `tired-nixos' drops its flake
+records too, so the next redraw evaluates a flake again.
 A shown listing reprints its rows, and a hidden buffer parses on its
 next redraw.  The command has no key and no menu entry, so `M-x' alone
 reaches it."
@@ -328,6 +333,8 @@ reaches it."
   (tired--size-cache-clear)
   (tired--queue-drop-where #'tired--size-walk-job-p)
   (tired-elements-clear-cache)
+  (when (fboundp 'tired-nixos-clear-cache)
+    (tired-nixos-clear-cache))
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
       (when (and (derived-mode-p 'tired-mode)

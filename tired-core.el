@@ -1991,11 +1991,13 @@ the base, and a deeper section adds one indent per extra level."
 (defun tired--row-path (row)
   "Return the absolute file name that ROW describes.
 A section returns the file that holds it, so the path commands reach
-the file from a section row."
+the file from a section row.  A nil row is the blank line that an
+extra row function prints, and it names no path."
   (declare (pure t) (side-effect-free t))
-  (if (tired-section-p row)
-      (tired-section-path row)
-    (tired-entry-path row)))
+  (cond
+   ((null row) nil)
+   ((tired-section-p row) (tired-section-path row))
+   (t (tired-entry-path row))))
 
 (defun tired--row-key (row)
   "Return the identity of ROW inside the listing.
@@ -2009,12 +2011,26 @@ so two sections of one file stay distinct."
       (tired--path-key (tired-entry-path row))))))
 
 (defun tired--row-name-cell (row)
-  "Return the name cell for ROW, without indentation."
-  (if (tired-section-p row)
-      (tired--section-cell row)
-    (tired--name-cell row)))
+  "Return the name cell for ROW, without indentation.
+A nil row prints one blank line, so its cell stays empty."
+  (cond
+   ((null row) "")
+   ((tired-section-p row) (tired--section-cell row))
+   (t (tired--name-cell row))))
 
 ;;; Rows and name faces
+
+(defvar tired-extra-row-functions nil
+  "Functions that append rows below the listing of a directory.
+`tired--display-rows' calls each function with the absolute name of
+the listed root directory, after it walks the entry tree, and prints
+the (ROW . DEPTH) conses that it returns in the order of this list.
+ROW is a `tired-entry', a `tired-section' or nil, where nil prints
+one blank line that holds no row.  A function that reads a cache
+costs no file system call.  The rows stand outside the tree, so the
+sort, the filter, the narrow snapshot and the whole-tree fill leave
+them alone, and a function that hides its rows reads those options
+itself.")
 
 (defun tired--display-rows (&optional visible-only limit)
   "Return (ROW . DEPTH) conses for the whole listing.
@@ -2091,7 +2107,10 @@ of it.  The caller discards the rows that unwound."
                      (walk (tired-entry-path display) (1+ depth)
                            (or linked
                                (eq (tired-entry-type display) 'symlink))))))))))
-      (walk root 0))
+      (walk root 0)
+      (dolist (function tired-extra-row-functions)
+        (dolist (row (funcall function root))
+          (emit row))))
     (nreverse rows)))
 
 (defun tired--rows-between (start end)
@@ -3287,15 +3306,17 @@ prints `tired-date-format' in `tired-date' alone."
   (declare (side-effect-free t))
   (let ((mtime (tired-entry-mtime entry))
         (faces (tired--face-properties 'tired-date)))
-    (if (not tired-short-date)
-        (apply #'propertize (format-time-string tired-date-format mtime)
-               faces)
-      (let ((cell (apply #'propertize
-                         (format-time-string tired--short-date-format mtime)
-                         faces)))
-        (add-text-properties
-         0 6 (tired--face-properties '(tired-date tired-date-day)) cell)
-        cell))))
+    (if (null mtime)
+        ""
+      (if (not tired-short-date)
+          (apply #'propertize (format-time-string tired-date-format mtime)
+                 faces)
+        (let ((cell (apply #'propertize
+                           (format-time-string tired--short-date-format mtime)
+                           faces)))
+          (add-text-properties
+           0 6 (tired--face-properties '(tired-date tired-date-day)) cell)
+          cell)))))
 
 (defun tired--row (row depth)
   "Return the tabulated list row for ROW at DEPTH.
@@ -3304,20 +3325,25 @@ size, the date and the mode empty, and fills the Elements cell with
 the count that its handler read, because one table format serves
 every row.
 Emacs 31 requires a vector of column descriptors here; a list makes
-`tabulated-list-print-entry' signal a type error."
-  (if (tired-section-p row)
-      (vector (concat (make-string (* 2 depth) ?\s)
-                      (tired--section-cell row))
-              ""
-              (tired--elements-cell row)
-              ""
-              "")
+`tabulated-list-print-entry' signal a type error.  A nil row prints
+one blank line, because a caller that adds a group of rows below the
+tree separates it from the listing with one."
+  (cond
+   ((null row) (vector "" "" "" "" ""))
+   ((tired-section-p row)
+    (vector (concat (make-string (* 2 depth) ?\s)
+                    (tired--section-cell row))
+            ""
+            (tired--elements-cell row)
+            ""
+            ""))
+   (t
     (vector (concat (make-string (* 2 depth) ?\s)
                     (tired--name-cell row))
             (tired--size-column row)
             (tired--elements-cell row)
             (tired--date-cell row)
-            (tired--mode-cell row))))
+            (tired--mode-cell row)))))
 
 (defun tired--tabulated-entries ()
   "Return `tabulated-list-entries' for the current listing.
@@ -4485,7 +4511,13 @@ directory rows and the idle queue fills the size cells."
       ;; to remember, and it moves point to the first line.  Point goes
       ;; back below the last row: a listing that gained rows leaves it
       ;; there, on no row that the user did not choose.
-      (goto-char (point-max))))
+      (goto-char (point-max)))
+     (t
+      ;; Point stood on a line that holds no row, such as the blank
+      ;; line that an extra row function prints between the tree and
+      ;; its group.  The print moved point to the first line, so the
+      ;; line itself goes back.
+      (tired--goto-line point-line)))
     (tired--restore-window-views views)
     (tired--restore-mark mark-entry mark-below)
     (tired--apply-selection-overlays)

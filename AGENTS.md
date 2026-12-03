@@ -39,12 +39,14 @@ reasons.
 - `tired-export.el` — the CSV, text and `rclone lsjson` exports and
   their read-only buffers
 - `tired-evil.el` — optional evil bindings
+- `tired-nixos.el` — optional rows for the packages of the flake in the
+  listed root directory, through nixos.el
 - `test/` — the ERT suites.  `tired-test-helper.el` holds the shared
   fixtures, helpers and setup, and `tired-core-test.el`,
   `tired-sections-test.el`, `tired-elements-test.el`,
   `tired-parquet-test.el`, `tired-file-ops-test.el`,
-  `tired-export-test.el` and `tired-evil-test.el` give one suite per
-  library
+  `tired-export-test.el`, `tired-evil-test.el` and
+  `tired-nixos-test.el` give one suite per library
 - `flake.nix`, `README.org`, `GLOSSARY.md`, `docs/adr/`, `LICENSE`
 
 Each library keeps a "Design notes" list in its `;;; Commentary:`.  Read
@@ -94,7 +96,7 @@ no sibling, `tired-core` requires `tired-queue`, `tired-sections`,
 `tired-elements`, `tired-file-ops` and `tired-export` require
 `tired-core`, `tired-sections` and `tired-elements` also require
 `tired-parquet`, and `tired` requires the last five.  `tired-evil`
-requires `tired`.  A call into
+and `tired-nixos` require `tired`.  A call into
 another library takes a `declare-function`, so no load-time dependency
 forms, and a variable of another library takes a `defvar` with no
 value, as `tired-python-section-depth` shows in `tired-core`.  The
@@ -110,9 +112,22 @@ a void `tired-delete`.  A command that other libraries call, such as
 `tired-noselect`, stays in `tired.el` for that reason, and `tired-mode`
 carries no cookie at all: `tired-noselect` runs the mode.
 `tired-evil.el` keeps its own cookie, because the file requires
-`tired`.
+`tired`.  `tired-nixos.el` carries no cookie and loads no other package
+at load time: `nixos.el` stays optional, so the file loads without it,
+the call takes a `declare-function`, and the job requires `nixos.el`
+when it runs.
 
 ## Rules
+
+- A library that prints rows below the tree registers them in
+  `tired-extra-row-functions`, never through a call in `tired-core`.
+  Each function takes the root directory and returns (ROW . DEPTH)
+  conses, where a nil ROW prints one blank line that holds no row.  A
+  function that hides its rows reads `tired--filter` and
+  `tired--narrowed` itself, and a row it wants to read like a
+  symbolic link builds a `tired-entry` with the link type, the store
+  path in both `path` and `link`, and no time: an empty time prints an
+  empty Modified cell.
 
 - A rule in `tired-persistent-files` states that a file never
   changes, so `tired--persistent-file-cache` holds its size for the
@@ -352,6 +367,8 @@ before you write a test.
 - `tired-core-test` holds
   `tired-autoload-cookies-stay-in-a-loading-entry-point`, so a cookie in
   a sub-library fails the suite.
+- `tired-nixos-test` stubs `nixos-flake-package-paths`, so the suite
+  needs neither nixos.el nor the nix CLI and runs no network call.
 
 ## Dependencies
 
@@ -359,6 +376,7 @@ before you write a test.
 |---|---|---|
 | Emacs 31.1 | required | `tabulated-list-print-entry` wants a vector row there. |
 | `evil` | optional | `tired-evil.el` loads late, and `packageRequires` stays empty. |
+| `nixos.el` | optional | `tired-nixos.el` calls `nixos-flake-package-paths` behind an `fboundp` guard, and `packageRequires` stays empty. |
 | tree-sitter grammars (Rust, Python, Go, Markdown, TOML) | test only | `checkInputs` gives `checkPhase` its grammars. A missing grammar skips its test. |
 | `zstd` | test only | Puts `zstd` on the path for the archive fixtures. |
 
