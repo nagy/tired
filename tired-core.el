@@ -342,7 +342,11 @@
 ;;   size walk or an idle reprint runs.  The empty line below the last
 ;;   row holds no id, so `tired--redraw-buffer' keys it on the flag that
 ;;   says that point stood below the listing, and a redraw never lands
-;;   point on a row that arrived under it.
+;;   point on a row that arrived under it.  A path that a view command
+;;   asks for reaches a folded chain through
+;;   `tired--goto-chain-component', because such a row alone stands for
+;;   every level of its chain and the level of the path has no line of
+;;   its own.  See `docs/adr/0046'.
 ;; - A row name is the `filename' thing through
 ;;   `tired--filename-at-point' and `tired--filename-bounds'.  A provider
 ;;   that returns nil cannot veto the plain Emacs guess.  A collapsed row
@@ -4157,9 +4161,41 @@ selection."
 
 ;;; Point restore
 
+(defun tired--goto-chain-component (row path)
+  "Move point to the chain component of ROW that names PATH.
+Return non-nil when ROW is a collapsed row whose chain holds PATH.
+Such a row stands for every level of the chain, so a directory that
+`tired-collapse-single-child' folded into the row has no line of its
+own.  The row alone answers the leaf of the chain, and
+`tired--component-path' says which level a component names.  The
+component carries the face and the mouse help of a plain row, and
+`tired-path-at-point' answers the path that PATH names.  Move point
+to the start of the name when the printed cell cuts the component
+away, because the row still stands for PATH."
+  (when (and (tired-entry-p row)
+             (tired-entry-collapsed row)
+             (string-prefix-p (concat (tired--path-key path) "/")
+                              (tired--path-key (tired-entry-path row))))
+    (let* ((name (tired-entry-name row))
+           (count (1+ (seq-count (lambda (char) (eq char ?/)) name)))
+           (regions (tired--name-component-regions row (tired--name-region)))
+           (index 0)
+           (found nil))
+      (while (and (not found) (< index count))
+        (when (equal (tired--path-key (tired--component-path row index)) path)
+          (if-let* ((region (nth index regions)))
+              (goto-char (car region))
+            (tired--beginning-of-name))
+          (setq found t))
+        (setq index (1+ index)))
+      found)))
+
 (defun tired--goto-path (path)
   "Move point to the line showing PATH.
-Return non-nil when the listing contains PATH.  Leave point at the
+Return non-nil when the listing shows PATH.  A collapsed row folds a
+chain of levels into one line, so the row that shows PATH is the row
+of a deeper entry when the level of PATH collapses, and point then
+goes to the chain component that names PATH.  Leave point at the
 first line when PATH is non-nil but not listed."
   (when path
     (let ((path (tired--path-key path))
@@ -4167,10 +4203,13 @@ first line when PATH is non-nil but not listed."
       (goto-char (point-min))
       (while (and (not found) (not (eobp)))
         (let ((row (tired--row-at-point)))
-          (if (and (tired-entry-p row)
-                   (equal (tired-entry-path row) path))
-              (setq found t)
-            (forward-line 1))))
+          (cond
+           ((and (tired-entry-p row)
+                 (equal (tired-entry-path row) path))
+            (setq found t))
+           ((tired--goto-chain-component row path)
+            (setq found t))
+           (t (forward-line 1)))))
       (unless found
         (goto-char (point-min)))
       found)))

@@ -210,7 +210,10 @@ fallback.
 
 =M-x tired-jump= visits the directory of the current buffer.  From a
 Tired buffer it opens the parent directory and puts point on the
-directory that was shown.  From a buffer without a visited file it uses
+directory that was shown.  A parent listing that folds that directory
+into a collapsed chain row, because each level of the chain holds one
+entry, puts point on the chain component that names the directory.
+From a buffer without a visited file it uses
 =default-directory=.  The row of the buffer that you left goes to the
 middle of the window, so the jump lands on it and not near an edge.
 The mode map remaps =dired-jump=, so =C-x C-j= reaches =tired-jump=

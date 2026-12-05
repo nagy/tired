@@ -283,10 +283,12 @@ menu and the context menu reach the command, and no key does."
 (defun tired-jump (&optional other-window)
   "Visit the directory of the current buffer in a Tired buffer.
 In a Tired buffer, visit the parent directory and put point on the
-directory that was shown.  Without a visited file, use
-`default-directory'.  When OTHER-WINDOW is non-nil, show the buffer in
-another window.  The row of the origin buffer goes to the middle of
-the window, so a jump lands on that row and not near an edge."
+directory that was shown.  A parent listing that folds that directory
+into a collapsed chain row puts point on the chain component that
+names it.  Without a visited file, use `default-directory'.  When
+OTHER-WINDOW is non-nil, show the buffer in another window.  The row
+of the origin buffer goes to the middle of the window, so a jump
+lands on that row and not near an edge."
   (interactive "P")
   (let* ((here (expand-file-name
                 (cond ((derived-mode-p 'tired-mode) tired--directory)

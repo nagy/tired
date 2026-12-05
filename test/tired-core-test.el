@@ -3270,6 +3270,47 @@ forced walk waits for the display that follows."
                           (/ height 2)))
                   1)))))
 
+(ert-deftest tired-jump-lands-on-a-collapsed-chain-component ()
+  "A jump into a listing that folded the origin lands on its component."
+  (tired-test--with-fixture
+    ;; `m11' holds one child, `m11/m12', and that holds one child,
+    ;; `m11/m12/m13', so the listing of ROOT folds the three levels
+    ;; into one row.  `d00' sorts first, so the folded row is not the
+    ;; row that point reaches at the top of the buffer.
+    (make-directory (expand-file-name "d00") t)
+    (make-directory (expand-file-name "m11/m12/m13" root) t)
+    (dotimes (index 2)
+      (with-temp-file (expand-file-name (format "m11/m12/m13/f%d" index) root)))
+    (let ((m11 (file-name-as-directory (expand-file-name "m11" root))))
+      (tired m11)
+      (tired-jump)
+      (should (equal tired--directory root))
+      (should (> (point) (point-min)))
+      (should (tired-entry-collapsed (tired--row-at-point)))
+      (should (equal (tired-entry-name (tired--row-at-point)) "m11/m12/m13"))
+      (should (equal (tired--path-key (tired-path-at-point))
+                     (tired--path-key m11))))))
+
+(ert-deftest tired-goto-path-lands-on-a-chain-component ()
+  "A path inside a collapsed chain lands on the component that names it."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "a/b/c" root) t)
+    (dotimes (index 2)
+      (with-temp-file (expand-file-name (format "a/b/c/f%d" index) root)))
+    (tired root)
+    (tired-test--goto "a/b/c")
+    (should (tired--goto-path (expand-file-name "a/b" root)))
+    (should (equal (tired-entry-name (tired--row-at-point)) "a/b/c"))
+    (should (equal (tired--path-key (tired-path-at-point))
+                   (tired--path-key (expand-file-name "a/b" root))))))
+
+(ert-deftest tired-goto-path-leaves-point-at-the-top-when-unlisted ()
+  "A path that the listing does not show leaves point on the first line."
+  (tired-test--with-fixture
+    (tired root)
+    (should-not (tired--goto-path (expand-file-name "absent/here" root)))
+    (should (= (point) (point-min)))))
+
 (ert-deftest tired-jump-uses-default-directory ()
   "Jumping from a buffer without a file uses `default-directory'."
   (tired-test--with-fixture
