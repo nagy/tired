@@ -4967,15 +4967,15 @@ next command.  Point stays at the start of the name that it acted on."
         (message "%d of %d rows skipped" failures (+ done failures))))
       done)))
 
-(defun tired--insert-directory (entry)
-  "Insert the children of the directory ENTRY into the listing.
-Read the children and leave the redraw to the caller."
-  (let ((directory (tired-entry-path entry)))
-    (unless (file-directory-p directory)
-      (user-error "Not a directory: %s" directory))
-    (setq directory (tired--path-key directory))
-    (puthash directory t tired--inserted)
-    (puthash directory (tired--read-entries directory) tired--tables)))
+(defun tired--insert-directory (directory)
+  "Insert the children of DIRECTORY into the listing.
+Read the children and leave the redraw to the caller.  Signal a user
+error when DIRECTORY is not a directory of the disk."
+  (unless (file-directory-p directory)
+    (user-error "Not a directory: %s" directory))
+  (let ((key (tired--path-key directory)))
+    (puthash key t tired--inserted)
+    (puthash key (tired--read-entries key) tired--tables)))
 
 ;;; Whole-tree expansion
 
@@ -5024,7 +5024,7 @@ directory that the fill could not read."
   (let ((directory (tired-entry-path entry)))
     (condition-case nil
         (progn
-          (tired--insert-directory entry)
+          (tired--insert-directory directory)
           (tired--path-key directory))
       (error
        (remhash (tired--path-key directory)
@@ -5257,13 +5257,11 @@ an already inserted directory changes nothing."
   (interactive)
   (if directory
       (progn
-        (unless (file-directory-p directory)
-          (user-error "Not a directory: %s" directory))
-        (setq directory (tired--path-key directory))
-        (puthash directory t tired--inserted)
-        (puthash directory (tired--read-entries directory) tired--tables)
+        (tired--insert-directory directory)
         (tired--redraw-at-name))
-    (tired--apply-to-rows #'tired--insert-directory)))
+    (tired--apply-to-rows
+     (lambda (entry)
+       (tired--insert-directory (tired-entry-path entry))))))
 
 (defun tired-remove-subdir ()
   "Remove the inserted children of every target directory."
@@ -5321,7 +5319,7 @@ to the caller."
       (let ((directory (tired--path-key path)))
         (if (tired--inserted-p directory)
             (tired--forget-inserted directory)
-          (tired--insert-directory entry))))
+          (tired--insert-directory path))))
      ((tired-file-handler path)
       (if (tired--expanded-p path)
           (tired--collapse-path path)
