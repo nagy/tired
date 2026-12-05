@@ -1250,11 +1250,11 @@ collapsed chain that reached PATH checks its stamps again."
     (when table
       (remhash name table))
     (when (hash-table-p tired--inserted)
-      (tired--forget-inserted key))
+      (tired--forget-inserted key :all))
     (when (hash-table-p tired--expanded)
       (let (gone)
         (maphash (lambda (other _ignore)
-                   (when (tired--path-under-p other key)
+                   (when (tired--path-under-p (cdr other) key)
                      (push other gone)))
                  tired--expanded)
         (dolist (other gone)
@@ -1269,12 +1269,14 @@ collapsed chain that reached PATH checks its stamps again."
           (remhash other tired--sections))))
     (when (hash-table-p tired--folded)
       (let (gone)
-        (maphash (lambda (section-key _ignore)
-                   (when (tired--path-under-p (car section-key) key)
-                     (push section-key gone)))
+        (maphash (lambda (fold-key _ignore)
+                   ;; A fold key holds the branch beside
+                   ;; `tired--section-key', so its cadr is the file.
+                   (when (tired--path-under-p (car (cdr fold-key)) key)
+                     (push fold-key gone)))
                  tired--folded)
-        (dolist (section-key gone)
-          (remhash section-key tired--folded))))))
+        (dolist (fold-key gone)
+          (remhash fold-key tired--folded))))))
 
 (defun tired--refresh-after-delete (paths)
   "Refresh the current listing after PATHS left the disk.

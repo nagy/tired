@@ -177,7 +177,7 @@ once a window shows it, as `tired-expand-all-if-fits' says."
           (tired-mode))
         (unless (equal tired--directory directory)
           (setq tired--inserted (make-hash-table :test #'equal))
-          (setq tired--inserted-rows (make-hash-table :test #'equal))
+          (setq tired--row-branches [])
           (setq tired--expanded (make-hash-table :test #'equal))
           (setq tired--sections (make-hash-table :test #'equal))
           (setq tired--folded (make-hash-table :test #'equal))

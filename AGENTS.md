@@ -133,16 +133,24 @@ when it runs.
   `tired--display-rows` prints the children of an extra row that is an
   inserted directory, which is how `TAB` on a package row reaches the
   store path.  Two extra rows can name one directory, as two flake
-  package attributes share a store path, so the insert records the
-  row in `tired--inserted-rows', and every row that a command
-  inserted walks a branch of its own, so the children show below both.
-  The insert belongs to the directory: a key below one copy expands or
-  collapses that directory below every copy.  Point, the mark and the
-  window views come back to their own row through
-  `tired--row-rank', because a path names two printed rows there.
-  See `docs/adr/0047'.  A line that holds no row, such as that blank
-  line, keeps point at the line start, because the printer pads its
-  empty cells into spaces that lead to no name.
+  package attributes share a store path, so each of them walks a
+  branch of its own and the branch is part of every state key:
+  `tired--branch-key' joins it to the path for `tired--inserted',
+  `tired--expanded' and `tired--folded', while `tired--tables' and
+  `tired--sections' key the path alone, so one directory reads once
+  and one file parses once however many copies print them.  A command
+  reads the branch of each target from `tired--row-branches', which
+  the redraw fills from the walk, because a path names two printed
+  rows there: `tired--apply-to-rows-per-branch' prefers the copy that
+  point stands in, then the tree, then the copy that prints highest,
+  so a key never lands in a branch that prints no row.  The expansion
+  belongs to the row: a key below one copy expands or collapses that
+  directory, that file or that fold below that copy alone.  Point, the
+  mark and the window views come back to their own row through
+  `tired--row-rank'.  See `docs/adr/0048'.  A line that holds no
+  row, such as that blank line, keeps point at the line start,
+  because the printer pads its empty cells into spaces that lead to
+  no name.
 
 - A rule in `tired-persistent-files` states that a file never
   changes, so `tired--persistent-file-cache` holds its size for the

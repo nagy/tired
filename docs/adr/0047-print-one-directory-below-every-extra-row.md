@@ -1,5 +1,11 @@
 # Print one directory below every extra row that names it
 
+Status: superseded by
+[ADR 0048](0048-let-one-extra-row-expand-alone.md).  The row owns the
+expansion now, so one printed copy expands apart from its twin.  The
+walk that prints the children below every extra row and the restore by
+rank still stand.
+
 Two flake package attributes can name one store path, as
 `packages.default` and `packages.tired` do, so the group below a
 listing held two rows with one path.  `tired--inserted` keys the path

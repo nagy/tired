@@ -84,6 +84,13 @@
 ;;   redraw alone: the filter, the insert set and the fold set change
 ;;   without a refresh.  `tired--rows-ready' tells an empty redraw from
 ;;   no redraw, so an empty listing walks the tree once.
+;; - The expansion of a directory, the sections of a file and the fold
+;;   of a section key on the branch beside the path.  The walk passes the
+;;   branch that it prints below, the redraw saves it per printed line
+;;   in `tired--row-branches', and a command reads it there, because a
+;;   printed row carries no branch of its own.  A directory reads once
+;;   and a file parses once, so `tired--tables' and `tired--sections'
+;;   stay keyed by the path alone.  See `docs/adr/0048'.
 ;; - `tired-refresh' compares `tired--shown-stamps' with
 ;;   `tired--listing-stamps' first, so a listing that keeps every stamp
 ;;   reads no directory.  A path whose change reaches a printed row
@@ -1034,14 +1041,24 @@ prints, or nil for an empty cell."
   "Hash table mapping absolute directory names to entry tables.")
 
 (defvar-local tired--inserted nil
-  "Hash table of directories whose children appear in the listing.")
+  "Hash table of the directory children that the listing prints.
+`tired--branch-key' names a key: the branch beside the path.  One
+path can print below two extra rows, and each of them expands on its
+own, so the branch names the printed place and the path names the
+directory that fills it.")
 
-(defvar-local tired--inserted-rows nil
-  "Hash table of the rows that a command inserted a directory for.
-Keyed by `tired--path-key'.  An extra row stands outside the tree,
-and two of them can name one directory, as two flake package
-attributes share a store path, so the listing shows the children of
-every row that asked for them.")
+(defvar-local tired--branch-table nil
+  "Hash table mapping a walked row cons to the branch that prints it.
+`tired--display-rows' fills it, so the whole-tree fill reads the
+branch of a row that it took from the walk.  An `eq' table, because
+one row cons names one printed place.")
+
+(defvar-local tired--row-branches []
+  "Vector holding the branch of every printed line.
+Element `i' holds the branch that prints line `i+1', and nil names
+the tree that the listing roots.  `tired--redraw-buffer' fills the
+vector from the walk, so a command reads the branch of the row at
+point for one read.")
 
 (defvar-local tired--sort-key 'name
   "Column used to sort the listing.
@@ -1166,7 +1183,10 @@ A path holds its `(MTIME . SIZE)' pair.  `tired-refresh' compares it,
 so a listing that the disk did not change reprints nothing.")
 
 (defvar-local tired--expanded nil
-  "Hash set of absolute file names whose sections appear in the listing.")
+  "Hash set of the files whose sections the listing shows.
+Keyed by `tired--branch-key', so the sections follow the printed row
+that opened them.  `tired--sections' keeps the parse of the path
+alone, because two copies of one file read the same bytes.")
 
 (defvar-local tired--sections nil
   "Hash table mapping an absolute file name to its parsed sections.
@@ -1174,7 +1194,9 @@ The value is a cons of the file modification time and the section
 list.  A changed time re-parses the file.")
 
 (defvar-local tired--folded nil
-  "Hash set of `(PATH . LINE)' keys for folded sections.")
+  "Hash set of folded sections.
+A key holds the branch of the printed row beside `tired--section-key',
+so a fold follows the copy that the user folded.")
 
 (defvar-local tired--expand-fits-done nil
   "Non-nil when the whole-tree expansion of this buffer finished a try.
@@ -1622,35 +1644,107 @@ it lists after every row that has one, in both directions."
     (and (hash-table-p tired--tables)
          (gethash directory tired--tables))))
 
-(defun tired--inserted-p (directory)
-  "Return non-nil when the listing shows the children of DIRECTORY."
+(defun tired--branch-key (branch directory)
+  "Return the state key that BRANCH gives DIRECTORY.
+BRANCH is nil for the tree that the listing roots, or the value of
+`tired--extra-branch' for the children of one extra row.  The key
+holds the branch beside the path, because one path can print below
+two extra rows: the expansion of a directory, the sections of a file
+and the fold of a section belong to the printed row, while the entry
+table and the parsed sections belong to the path."
+  (declare (side-effect-free t))
+  (cons branch (tired--path-key directory)))
+
+(defun tired--extra-branch (entry)
+  "Return the branch key of the children that extra row ENTRY holds.
+An extra row stands outside the tree, and two of them can name one
+directory, as two flake package attributes share a store path, so
+each of them starts a branch of its own.  A row whose name and path
+repeat names one branch."
+  (declare (side-effect-free t))
+  (cons (tired-entry-name entry)
+        (tired--path-key (tired-entry-path entry))))
+
+(defun tired--inserted-directories ()
+  "Return the directories whose children the listing shows.
+One directory answers once, however many printed copies expand it,
+because the size walks, the watches and the mode line count a
+path."
+  (declare (side-effect-free t))
+  (delete-dups (mapcar #'cdr (and (hash-table-p tired--inserted)
+                                  (hash-table-keys tired--inserted)))))
+
+(defun tired--row-branch (&optional position)
+  "Return the branch that prints the row at POSITION.
+POSITION defaults to point.  nil names the tree that the listing
+roots, so a row that stands outside every extra branch answers nil.
+`tired--redraw-buffer' fills `tired--row-branches' from the walk, and
+no printed text stands above the first row."
+  (declare (side-effect-free t))
+  (let ((line (1- (line-number-at-pos (or position (point))))))
+    (and (vectorp tired--row-branches)
+         (>= line 0)
+         (< line (length tired--row-branches))
+         (aref tired--row-branches line))))
+
+(defun tired--row-branches-by-path ()
+  "Return a hash table mapping a row key to the branches that print it.
+The branches of one key stay in print order, so the first of them is
+the copy that prints highest.  A listing that prints no file twice
+still answers one branch per row, and the table costs one line per
+row."
+  (let ((table (make-hash-table :test #'equal))
+        (branches tired--row-branches)
+        (line 0))
+    (when (vectorp branches)
+      (save-excursion
+        (goto-char (point-min))
+        (while (and (not (eobp)) (< line (length branches)))
+          (when-let* ((row (tired--row-at-point))
+                      (key (tired--row-key row)))
+            (let ((branch (aref branches line)))
+              (unless (member branch (gethash key table))
+                (push branch (gethash key table)))))
+          (setq line (1+ line))
+          (forward-line 1))))
+    table))
+
+(defun tired--branch-for-entry (entry table point-branch)
+  "Return the branch that a command acts on for ENTRY.
+TABLE comes from `tired--row-branches-by-path'.  Prefer the copy that
+POINT-BRANCH names, because a command on a selection acts on the rows
+of the copy that point stands in, then the tree that the listing
+roots, then the copy that prints highest.  An entry that no row
+prints answers the tree, so the state never lands in a branch that
+no row shows."
+  (declare (side-effect-free t))
+  (let ((branches (gethash (tired--row-key entry) table)))
+    (cond ((member point-branch branches) point-branch)
+          ((member nil branches) nil)
+          (t (car branches)))))
+
+(defun tired--inserted-p (directory &optional branch)
+  "Return non-nil when the listing shows the children of DIRECTORY.
+BRANCH picks one printed copy: nil asks for the tree that the
+listing roots, and `tired--extra-branch' names the children of one
+extra row."
   (declare (side-effect-free t))
   (and (hash-table-p tired--inserted)
-       (gethash (tired--path-key directory)
-                tired--inserted)))
+       (gethash (tired--branch-key branch directory) tired--inserted)))
 
-(defun tired--inserted-for-p (path name)
-  "Return non-nil when the listing inserted PATH for the row named NAME.
-An insert records the row that asked for it, because two extra rows
-can name one directory: two flake package attributes share the
-store path that both rows point at.  Each of those rows shows the
-children below itself.  A path that no row recorded, such as one
-that the whole-tree fill inserted, counts for every name."
+(defun tired--inserted-anywhere-p (directory)
+  "Return non-nil when any printed copy shows the children of DIRECTORY."
   (declare (side-effect-free t))
-  (and (tired--inserted-p path)
-       (let ((names (and (hash-table-p tired--inserted-rows)
-                         (gethash (tired--path-key path)
-                                  tired--inserted-rows))))
-         (or (null names)
-             (member name names)))))
-
-(defun tired--inserted-name-p (path)
-  "Return non-nil when a row of the listing inserted PATH.
-A path that a command inserted without a row, as the whole-tree
-fill does, answers nil here and counts for every row."
-  (declare (side-effect-free t))
-  (and (hash-table-p tired--inserted-rows)
-       (gethash (tired--path-key path) tired--inserted-rows)))
+  (let ((want (tired--path-key directory)))
+    (catch 'tired--inserted
+      (when (hash-table-p tired--inserted)
+        (if (gethash (cons nil want) tired--inserted)
+            (throw 'tired--inserted t)
+          (maphash (lambda (key _ignore)
+                     (when (equal (cdr key) want)
+                       (throw 'tired--inserted t)))
+                   tired--inserted)))
+      nil)))
 
 (defun tired--directory-entry-p (entry)
   "Return non-nil when ENTRY can hold children.
@@ -1733,10 +1827,8 @@ every collapsed chain and every expanded file."
                              (tired--directory-stamp directory))
                        stamps))
                tired--tables))
-    (when (hash-table-p tired--expanded)
-      (maphash (lambda (path _ignore)
-                 (push (cons path (tired--directory-stamp path)) stamps))
-               tired--expanded))
+    (dolist (path (tired--expanded-files))
+      (push (cons path (tired--directory-stamp path)) stamps))
     (sort (delete-dups stamps)
           (lambda (a b) (string< (car a) (car b))))))
 
@@ -1948,18 +2040,42 @@ found nothing."
       (puthash path (cons key sections) tired--sections))
     sections))
 
-(defun tired--expanded-p (path)
-  "Return non-nil when the sections of PATH appear in the listing."
+(defun tired--expanded-p (path &optional branch)
+  "Return non-nil when the sections of PATH appear below BRANCH.
+BRANCH nil names the tree that the listing roots, and
+`tired--extra-branch' names the children of one extra row."
   (declare (side-effect-free t))
   (and (hash-table-p tired--expanded)
-       (gethash (tired--path-key path) tired--expanded)))
+       (gethash (tired--branch-key branch path) tired--expanded)))
 
-(defun tired--set-expanded (path value)
-  "Record the expansion state of PATH as VALUE."
+(defun tired--set-expanded (path value &optional branch)
+  "Record the expansion state of PATH as VALUE below BRANCH."
   (when (hash-table-p tired--expanded)
     (if value
-        (puthash (tired--path-key path) t tired--expanded)
-      (remhash (tired--path-key path) tired--expanded))))
+        (puthash (tired--branch-key branch path) t tired--expanded)
+      (remhash (tired--branch-key branch path) tired--expanded))))
+
+(defun tired--expanded-anywhere-p (path)
+  "Return non-nil when any printed copy shows the sections of PATH."
+  (declare (side-effect-free t))
+  (let ((want (tired--path-key path)))
+    (catch 'tired--expanded
+      (when (hash-table-p tired--expanded)
+        (if (gethash (cons nil want) tired--expanded)
+            (throw 'tired--expanded t)
+          (maphash (lambda (key _ignore)
+                     (when (equal (cdr key) want)
+                       (throw 'tired--expanded t)))
+                   tired--expanded)))
+      nil)))
+
+(defun tired--expanded-files ()
+  "Return the files whose sections the listing shows, once per path.
+The watches and the shown stamps read a path, so two copies of one
+file cost one answer."
+  (declare (side-effect-free t))
+  (delete-dups (mapcar #'cdr (and (hash-table-p tired--expanded)
+                                  (hash-table-keys tired--expanded)))))
 
 (defun tired--section-key (section)
   "Return the identity of SECTION inside the listing.
@@ -1968,18 +2084,21 @@ same line fold together and no other row collides with them."
   (declare (pure t) (side-effect-free t))
   (cons (tired-section-path section) (tired-section-line section)))
 
-(defun tired--section-folded-p (section)
-  "Return non-nil when SECTION hides its child sections."
+(defun tired--section-folded-p (section &optional branch)
+  "Return non-nil when SECTION hides its child sections below BRANCH.
+BRANCH nil names the tree that the listing roots, so two copies of
+one file fold apart."
   (declare (side-effect-free t))
   (and (hash-table-p tired--folded)
-       (gethash (tired--section-key section) tired--folded)))
+       (gethash (cons branch (tired--section-key section)) tired--folded)))
 
-(defun tired--set-folded (section value)
-  "Record the fold state of SECTION as VALUE."
+(defun tired--set-folded (section value &optional branch)
+  "Record the fold state of SECTION as VALUE below BRANCH."
   (when (hash-table-p tired--folded)
-    (if value
-        (puthash (tired--section-key section) t tired--folded)
-      (remhash (tired--section-key section) tired--folded))))
+    (let ((key (cons branch (tired--section-key section))))
+      (if value
+          (puthash key t tired--folded)
+        (remhash key tired--folded)))))
 
 (defun tired--section-visible-p (section)
   "Return non-nil when SECTION passes the name filter."
@@ -2004,10 +2123,11 @@ takes the face of the section kind."
   (tired--paint-missing-face (tired-section-label section)
                             (tired--section-face section)))
 
-(defun tired--section-rows (entry depth)
+(defun tired--section-rows (entry depth &optional branch)
   "Return one cons of a section and its depth for every section of ENTRY.
 DEPTH is the depth of the file row, so every section indents below
-it.  A section that names its parent line indents one level under
+it.  BRANCH names the printed copy, so two copies of one file fold
+apart.  A section that names its parent line indents one level under
 that parent row, and a folded section hides every later row that
 names it as a parent, whatever row sits between them.  A section
 without a parent line falls back to the level of the first section as
@@ -2029,7 +2149,7 @@ the base, and a deeper section adds one indent per extra level."
              ;; A parent that the walk met later names no row above this
              ;; one, so the level fallback keeps the row in place.
              (parent-depth (and parent (gethash parent depths)))
-             (folded (tired--section-folded-p section)))
+             (folded (tired--section-folded-p section branch)))
         (while (and levels (>= (caar levels) level))
           (pop levels))
         (let* ((row-depth (if parent-depth
@@ -2112,9 +2232,10 @@ measures a listing that fills the window without building the rest
 of it.  The caller discards the rows that unwound.
 The last rows come from `tired-extra-row-functions', and the
 children of an extra row that a command inserted follow that row,
-so it expands like any other directory row.  An extra row walks the
-branch of its own insert, so two extra rows that name one directory
-show that directory below both of them."
+so it expands like any other directory row.  An extra row walks a
+branch of its own, and the branch is part of every insert key, so
+the rows below one extra row expand apart from the rows below its
+twin."
   (let* ((rows nil)
          (count 0)
          (root tired--directory)
@@ -2123,12 +2244,14 @@ show that directory below both of them."
          ;; directory below a link holds that true name.  Swap the root
          ;; prefix, so both spellings of one directory meet.
          (root-key (file-truename root)))
+    (setq tired--branch-table (make-hash-table :test #'eq))
     (cl-labels
-        ((emit (row)
+        ((emit (row &optional branch)
+           (when branch (puthash row branch tired--branch-table))
            (push row rows)
            (when (and limit (> (setq count (1+ count)) limit))
              (throw 'tired--row-overflow nil)))
-         (walk (directory depth seen &optional linked)
+         (walk (directory depth seen &optional linked branch)
            ;; A directory that no symbolic link reached has one name in
            ;; the tree, so it needs no resolution: a `file-truename'
            ;; call costs one file round trip per level of the path.
@@ -2149,8 +2272,10 @@ show that directory below both of them."
                         (sections (and (not hidden)
                                        (not (tired--directory-entry-p display))
                                        (tired--expanded-p
-                                        (tired-entry-path display))
-                                       (tired--section-rows display depth)))
+                                        (tired-entry-path display)
+                                        branch)
+                                       (tired--section-rows display depth
+                                                            branch)))
                         (name-visible (and (not hidden)
                                            (tired--name-visible-p display)))
                         (shown (and (not hidden)
@@ -2166,36 +2291,38 @@ show that directory below both of them."
                      (when (or (not visible-only)
                                (and (tired--in-narrow-p display)
                                     (or name-visible shown)))
-                       (emit (cons display depth)))
+                       (emit (cons display depth) branch))
                      (dolist (row shown)
-                       (emit row)))
+                       (emit row branch)))
                    (when (and (not hidden)
                               (tired--directory-entry-p display)
                               (tired--inserted-p
-                               (tired-entry-path display)))
+                               (tired-entry-path display)
+                               branch))
                      (walk (tired-entry-path display) (1+ depth) seen
                            (or linked
-                               (eq (tired-entry-type display) 'symlink))))))))))
+                               (eq (tired-entry-type display) 'symlink))
+                           branch))))))))
       (walk root 0 (make-hash-table :test #'equal))
       (dolist (function tired-extra-row-functions)
         (dolist (row (funcall function root))
-          (emit row)
-          ;; An extra row stands outside the tree, but a command still
-          ;; inserts its children into `tired--inserted', so the walk
-          ;; must print them below that row.  Its path may lie outside
-          ;; the root, so the root-relative key rule cannot name it:
-          ;; the walk resolves the path, as it does behind a symbolic
-          ;; link.  A path can name more than one row, so each of them
-          ;; walks a branch of its own, and the children show below
-          ;; both.
-          (let ((entry (car row)))
-            (when (and (tired-entry-p entry)
+          (let* ((entry (car row))
+                 (branch (and (tired-entry-p entry)
+                              (tired--extra-branch entry))))
+            (emit row branch)
+            ;; An extra row stands outside the tree, but a command still
+            ;; inserts its children into `tired--inserted', so the walk
+            ;; must print them below that row.  Its path may lie outside
+            ;; the root, so the root-relative key rule cannot name it:
+            ;; the walk resolves the path, as it does behind a symbolic
+            ;; link.  The branch that the row starts holds its own
+            ;; insert keys, so the children of one extra row expand
+            ;; apart from the children of a twin that names one path.
+            (when (and branch
                        (tired--directory-entry-p entry)
-                       (tired--inserted-for-p
-                        (tired-entry-path entry)
-                        (tired-entry-name entry)))
+                       (tired--inserted-p (tired-entry-path entry) branch))
               (walk (tired-entry-path entry) (1+ (cdr row))
-                    (make-hash-table :test #'equal) t))))))
+                    (make-hash-table :test #'equal) t branch))))))
     (nreverse rows)))
 
 (defun tired--rows-between (start end)
@@ -3626,12 +3753,12 @@ an ordinary listing shows no bracket group at all."
             parts))
     (when tired--narrowed
       (push "narrowed" parts))
-    (when (and (hash-table-p tired--inserted)
-               (> (hash-table-count tired--inserted) 0))
-      (push (format "%d inserted" (hash-table-count tired--inserted)) parts))
-    (when (and (hash-table-p tired--expanded)
-               (> (hash-table-count tired--expanded) 0))
-      (push (format "%d expanded" (hash-table-count tired--expanded)) parts))
+    (let ((directories (tired--inserted-directories)))
+      (when directories
+        (push (format "%d inserted" (length directories)) parts)))
+    (let ((files (tired--expanded-files)))
+      (when files
+        (push (format "%d expanded" (length files)) parts)))
     (when tired--expand-fits-cut
       (push "tree cut" parts))
     (when (> tired--hidden-total 0)
@@ -4474,10 +4601,8 @@ because a new sibling there breaks the collapse.  Every expanded
 file joins as well, because a directory watch does not report an
 edit to a file inside that directory."
   (append (list (tired--path-key tired--directory))
-          (and (hash-table-p tired--inserted)
-               (hash-table-keys tired--inserted))
-          (and (hash-table-p tired--expanded)
-               (hash-table-keys tired--expanded))
+          (tired--inserted-directories)
+          (tired--expanded-files)
           (tired--chain-paths)))
 
 (defun tired--stop-watching ()
@@ -4743,6 +4868,10 @@ directory rows and the idle queue fills the size cells."
       (tabulated-list-print t)
       (setq tired--subtree-starts
             (tired--subtree-start-positions tired--rows))
+      (setq tired--row-branches
+            (vconcat (mapcar (lambda (row)
+                               (gethash row tired--branch-table))
+                             tired--rows)))
       (when tired--elements-queue-function
         (funcall tired--elements-queue-function))
       (tired--size-queue))
@@ -4802,41 +4931,28 @@ pinned window asked for."
 
 (add-hook 'window-size-change-functions #'tired--window-size-changed)
 
-(defun tired--forget-inserted-row (entry)
-  "Take the children of ENTRY out from below that row.
-A twin row that names the same directory keeps its own children, so
-the directory stays inserted until the last row lets go of it."
-  (let* ((path (tired-entry-path entry))
-         (key (tired--path-key path))
-         (name (tired-entry-name entry))
-         (names (and (hash-table-p tired--inserted-rows)
-                     (gethash key tired--inserted-rows))))
-    (when (member name names)
-      (let ((left (delete name (copy-sequence names))))
-        (if left
-            (puthash key left tired--inserted-rows)
-          (remhash key tired--inserted-rows))))
-    (unless (tired--inserted-name-p path)
-      (tired--forget-inserted path))))
-
-(defun tired--forget-inserted (directory)
+(defun tired--forget-inserted (directory &optional branch)
   "Remove DIRECTORY and its inserted descendants from the listing.
-Drop the chain results below them as well, so a stale chain adds no
-watch."
+BRANCH names the printed copy to clear: nil the tree that the
+listing roots, the value of `tired--extra-branch' one extra row, and
+`:all' every copy.  Keep the entry table of a directory that another
+copy still prints, and drop the chain results below the path, so a
+stale chain adds no watch."
   (let* ((base (tired--path-key directory))
          (prefix (file-name-as-directory base))
+         (all (eq branch :all))
          doomed)
-    (maphash (lambda (other _ignore)
-               (let ((other (directory-file-name other)))
-                 (when (or (equal other base)
-                           (string-prefix-p prefix other))
-                   (push other doomed))))
+    (maphash (lambda (key _ignore)
+               (let ((other (directory-file-name (cdr key))))
+                 (when (and (or all (equal (car key) branch))
+                            (or (equal other base)
+                                (string-prefix-p prefix other)))
+                   (push key doomed))))
              tired--inserted)
-    (dolist (other doomed)
-      (remhash other tired--inserted)
-      (remhash other tired--tables)
-      (when (hash-table-p tired--inserted-rows)
-        (remhash other tired--inserted-rows)))
+    (dolist (key doomed)
+      (remhash key tired--inserted)
+      (unless (tired--inserted-anywhere-p (cdr key))
+        (remhash (cdr key) tired--tables)))
     (tired--forget-chains base)))
 
 (defun tired--forget-chains (directory)
@@ -4867,12 +4983,9 @@ here, so the refresh prints an empty listing instead of raising
       (puthash (directory-file-name tired--directory)
                (tired--read-entries tired--directory)
                tables))
-    (when (hash-table-p tired--inserted)
-      (maphash (lambda (directory _ignore)
-                 (when (file-directory-p directory)
-                   (puthash directory (tired--read-entries directory)
-                            tables)))
-               tired--inserted))
+    (dolist (directory (tired--inserted-directories))
+      (when (file-directory-p directory)
+        (puthash directory (tired--read-entries directory) tables)))
     tables))
 
 (defun tired--tables-equal-p (first second)
@@ -4932,21 +5045,22 @@ walk replaces it."
   (when tired--elements-prune-function
     (funcall tired--elements-prune-function))
   (let (gone)
-    (maphash (lambda (directory _ignore)
-               (unless (gethash directory tired--tables)
-                 (push directory gone)))
+    (maphash (lambda (key _ignore)
+               (unless (gethash (cdr key) tired--tables)
+                 (push key gone)))
              tired--inserted)
-    (dolist (directory gone)
-      (tired--forget-inserted directory)))
+    (dolist (key gone)
+      (tired--forget-inserted (cdr key) :all)))
   (let (gone)
-    (maphash (lambda (path _ignore)
-               (unless (file-regular-p path)
-                 (push path gone)))
+    (maphash (lambda (key _ignore)
+               (unless (file-regular-p (cdr key))
+                 (push key gone)))
              tired--expanded)
-    (dolist (path gone)
-      (remhash path tired--expanded)
-      (when (hash-table-p tired--sections)
-        (remhash path tired--sections)))))
+    (dolist (key gone)
+      (remhash key tired--expanded)
+      (unless (tired--expanded-anywhere-p (cdr key))
+        (when (hash-table-p tired--sections)
+          (remhash (cdr key) tired--sections))))))
 
 (defun tired-refresh ()
   "Reload the listing from disk and redraw the buffer.
@@ -5177,23 +5291,18 @@ next command.  Point stays at the start of the name that it acted on."
         (message "%d of %d rows skipped" failures (+ done failures))))
       done)))
 
-(defun tired--insert-directory (directory &optional entry)
-  "Insert the children of DIRECTORY into the listing.
+(defun tired--insert-directory (directory &optional branch)
+  "Insert the children of DIRECTORY below BRANCH into the listing.
 Read the children and leave the redraw to the caller.  Signal a user
-error when DIRECTORY is not a directory of the disk.  ENTRY, when
-non-nil, is the row that names DIRECTORY, and it lets the walk print
-the children below that row alone when another row names the same
-directory."
+error when DIRECTORY is not a directory of the disk.  BRANCH names
+the printed copy that shows them: nil the tree that the listing
+roots, and the value of `tired--extra-branch' one extra row, so two
+rows that name one directory expand on their own."
   (unless (file-directory-p directory)
     (user-error "Not a directory: %s" directory))
   (let ((key (tired--path-key directory)))
-    (puthash key t tired--inserted)
-    (puthash key (tired--read-entries key) tired--tables)
-    (when (and entry (hash-table-p tired--inserted-rows))
-      (let ((name (tired-entry-name entry))
-            (names (gethash key tired--inserted-rows)))
-        (unless (member name names)
-          (puthash key (cons name names) tired--inserted-rows))))))
+    (puthash (tired--branch-key branch key) t tired--inserted)
+    (puthash key (tired--read-entries key) tired--tables)))
 
 ;;; Whole-tree expansion
 
@@ -5221,8 +5330,8 @@ reads.  The row still shows, and a click still expands it."
     (or (tired--hidden-name-p name)
         (and tired-hide-dotfiles (string-prefix-p "." name)))))
 
-(defun tired--expandable-row-p (row)
-  "Return non-nil when the whole-tree fill expands ROW.
+(defun tired--expandable-row-p (row branch)
+  "Return non-nil when the whole-tree fill expands ROW below BRANCH.
 A remote directory stays collapsed, because each level of it costs
 a network round trip, and a hidden directory stays collapsed,
 because its rows would take the room of the rows that the user
@@ -5232,66 +5341,67 @@ reads."
     (and (tired--directory-entry-p entry)
          (not (tired--entry-remote-p entry))
          (not (tired--trial-hidden-p entry))
-         (not (tired--inserted-p (tired-entry-path entry))))))
+         (not (tired--inserted-p (tired-entry-path entry) branch)))))
 
-(defun tired--insert-directory-quiet (entry)
-  "Insert the children of directory ENTRY and return its path.
-Return nil when the read fails, and leave `tired--inserted' as it
-was, so the row stays collapsed and a refresh never retries a
-directory that the fill could not read."
-  (let ((directory (tired-entry-path entry)))
+(defun tired--insert-directory-quiet (entry branch)
+  "Insert the children of directory ENTRY below BRANCH.
+Return its insert key, or nil when the read fails.  A failure leaves
+`tired--inserted' as it was, so the row stays collapsed and a
+refresh never retries a directory that the fill could not read."
+  (let ((directory (tired-entry-path entry))
+        (key (tired--branch-key branch (tired-entry-path entry))))
     (condition-case nil
         (progn
-          (tired--insert-directory directory)
-          (tired--path-key directory))
+          (tired--insert-directory directory branch)
+          key)
       (error
-       (remhash (tired--path-key directory)
-                tired--inserted)
+       (remhash key tired--inserted)
        nil))))
 
-(defun tired--trial-key (row)
-  "Return the directory key that the fill inserts for ROW."
+(defun tired--trial-key (row branch)
+  "Return the insert key that the fill uses for ROW below BRANCH."
   (declare (side-effect-free t))
-  (tired--path-key (tired-entry-path (car row))))
+  (tired--branch-key branch (tired-entry-path (car row))))
 
 (defun tired--uninsert-directory (key)
-  "Take the rows of directory KEY out of the listing again.
+  "Take the rows of insert KEY out of the listing again.
 KEY is what `tired--trial-key' returned, so the fill undoes one
 insert without a copy of the whole table."
   (remhash key tired--inserted)
-  (remhash key tired--tables))
+  (unless (tired--inserted-anywhere-p (cdr key))
+    (remhash (cdr key) tired--tables)))
 
 (defun tired--listing-within-p (limit)
   "Return non-nil when the listing holds at most LIMIT rows.
 Walk with LIMIT as the cap of `tired--display-rows', so the check
 costs no more rows than the window holds."
-  (declare (side-effect-free t))
   (catch 'tired--row-overflow
     (tired--display-rows t limit)
     t))
 
 (defun tired--frontier-rows (limit &optional refused)
   "Return the expandable rows of the least printed depth, at most LIMIT.
-Keep the display order, and skip a row whose key belongs to REFUSED, so
-a directory that a read failed never returns to the frontier.  Return
-nil when no row expands."
-  (declare (side-effect-free t))
+Keep the display order, and skip a row whose insert key belongs to
+REFUSED, so a directory that a read failed never returns to the
+frontier.  Each answer is a (BRANCH . ROW) cons, so a caller acts on
+one printed copy of a directory.  Return nil when no row expands."
   (catch 'tired--row-overflow
     (let ((rows (tired--display-rows t limit))
           (frontier nil)
           (depth nil))
       (dolist (row rows)
-        (when (and (tired--expandable-row-p row)
-                   (not (member (tired--trial-key row) refused)))
-          (let ((row-depth (cdr row)))
-            (cond ((null depth)
-                   (setq depth row-depth)
-                   (push row frontier))
-                  ((< row-depth depth)
-                   (setq depth row-depth
-                         frontier (list row)))
-                  ((= row-depth depth)
-                   (push row frontier))))))
+        (let ((branch (gethash row tired--branch-table)))
+          (when (and (tired--expandable-row-p row branch)
+                     (not (member (tired--trial-key row branch) refused)))
+            (let ((row-depth (cdr row)))
+              (cond ((null depth)
+                     (setq depth row-depth)
+                     (push (cons branch row) frontier))
+                    ((< row-depth depth)
+                     (setq depth row-depth
+                           frontier (list (cons branch row))))
+                    ((= row-depth depth)
+                     (push (cons branch row) frontier)))))))
       (nreverse frontier))))
 
 (defun tired--expand-by-level (limit)
@@ -5311,9 +5421,11 @@ stopped the fill."
         (if (null rows)
             (setq more nil)
           (while (and rows more)
-            (let* ((row (pop rows))
-                   (key (tired--trial-key row)))
-              (if (tired--insert-directory-quiet (car row))
+            (let* ((pair (pop rows))
+                   (branch (car pair))
+                   (row (cdr pair))
+                   (key (tired--trial-key row branch)))
+              (if (tired--insert-directory-quiet (car row) branch)
                   (progn
                     (push key journal)
                     (unless (tired--listing-within-p limit)
@@ -5449,8 +5561,22 @@ reprint must wait for that hook to return."
     (cancel-timer tired--expand-fits-timer)
     (setq tired--expand-fits-timer nil)))
 
-(defun tired--expand-path (path)
-  "Record PATH as expanded, so its sections show.
+(defun tired--apply-to-rows-per-branch (function)
+  "Run FUNCTION on every target entry with the branch that prints it.
+FUNCTION receives an entry and a branch.  The branch comes from the
+printed row of that entry, so a command on a selection expands the
+copy that the user sees: the row at point first, then the tree that
+the listing roots, then the copy that prints highest.  That rule
+keeps the state out of a branch that prints no row."
+  (let* ((point-branch (tired--row-branch))
+         (table (tired--row-branches-by-path)))
+    (tired--apply-to-rows
+     (lambda (entry)
+       (funcall function entry
+                (tired--branch-for-entry entry table point-branch))))))
+
+(defun tired--expand-path (path &optional branch)
+  "Record PATH as expanded below BRANCH, so its sections show.
 Signal a user error when no handler claims PATH, or when the handler
 found no section."
   (unless (tired-file-handler path)
@@ -5458,53 +5584,58 @@ found no section."
                 (file-name-nondirectory path)))
   (unless (tired-file-sections path)
     (user-error "No sections in %s" (file-name-nondirectory path)))
-  (tired--set-expanded path t))
+  (tired--set-expanded path t branch))
 
-(defun tired--collapse-path (path)
-  "Record PATH as collapsed, so its sections hide.
-Signal a user error when PATH is not expanded."
-  (unless (tired--expanded-p path)
+(defun tired--collapse-path (path &optional branch)
+  "Record PATH as collapsed below BRANCH, so its sections hide.
+Signal a user error when PATH is not expanded there."
+  (unless (tired--expanded-p path branch)
     (user-error "%s is not expanded" (file-name-nondirectory path)))
-  (tired--set-expanded path nil))
+  (tired--set-expanded path nil branch))
 
 (defun tired-insert-subdir (&optional directory)
   "Insert the children of every target directory into the listing.
 DIRECTORY names one directory and skips the target read.  Inserted
 children follow their parent row and indent by one level.  Inserting
-an already inserted directory changes nothing."
+an already inserted directory changes nothing.  A directory expands
+below the printed copy that shows it, so two rows that name one
+directory keep their own children."
   (interactive)
   (if directory
       (progn
-        (tired--insert-directory directory)
+        (tired--insert-directory directory (tired--row-branch))
         (tired--redraw-at-name))
-    (tired--apply-to-rows
-     (lambda (entry)
-       (tired--insert-directory (tired-entry-path entry) entry)))))
+    (tired--apply-to-rows-per-branch
+     (lambda (entry branch)
+       (tired--insert-directory (tired-entry-path entry) branch)))))
 
 (defun tired-remove-subdir ()
-  "Remove the inserted children of every target directory."
+  "Remove the inserted children of every target directory.
+Every target row clears the copy that shows it."
   (interactive)
-  (tired--apply-to-rows
-   (lambda (entry)
+  (tired--apply-to-rows-per-branch
+   (lambda (entry branch)
      (unless (and (tired--directory-entry-p entry)
-                  (tired--inserted-p (tired-entry-path entry)))
+                  (tired--inserted-p (tired-entry-path entry) branch))
        (user-error "No inserted directory: %s" (tired-entry-path entry)))
-     (tired--forget-inserted (tired-entry-path entry)))))
+     (tired--forget-inserted (tired-entry-path entry) branch))))
 
 (defun tired-expand-file (&optional path)
   "Show the sections of every target file under its row.
 PATH names one file and skips the target read.  Signal a user error
-when no handler claims a file, or when the handler found no section."
+when no handler claims a file, or when the handler found no section.
+A file opens below the printed copy that shows it, so two rows that
+name one file fold apart."
   (interactive)
   (if path
       (progn
-        (tired--expand-path path)
+        (tired--expand-path path (tired--row-branch))
         (tired--redraw-at-name)
         (message "Expanded %s" (file-name-nondirectory path)))
-    (tired--apply-to-rows
-     (lambda (entry)
+    (tired--apply-to-rows-per-branch
+     (lambda (entry branch)
        (let ((path (tired-entry-path entry)))
-         (tired--expand-path path)
+         (tired--expand-path path branch)
          (message "Expanded %s" (file-name-nondirectory path)))))))
 
 (defun tired-collapse-file (&optional path)
@@ -5514,34 +5645,35 @@ when a file is not expanded."
   (interactive)
   (if path
       (progn
-        (tired--collapse-path path)
+        (tired--collapse-path path (tired--row-branch))
         (tired--redraw-at-name))
-    (tired--apply-to-rows
-     (lambda (entry) (tired--collapse-path (tired-entry-path entry))))))
+    (tired--apply-to-rows-per-branch
+     (lambda (entry branch)
+       (tired--collapse-path (tired-entry-path entry) branch)))))
 
-(defun tired--toggle-fold (section)
-  "Toggle the fold state of SECTION."
-  (if (tired--section-folded-p section)
-      (tired--set-folded section nil)
-    (tired--set-folded section t))
+(defun tired--toggle-fold (section &optional branch)
+  "Toggle the fold state of SECTION below BRANCH."
+  (if (tired--section-folded-p section branch)
+      (tired--set-folded section nil branch)
+    (tired--set-folded section t branch))
   (tired--redraw-at-name))
 
-(defun tired--toggle-tree (entry)
-  "Toggle the subtree of ENTRY alone.
+(defun tired--toggle-tree (entry branch)
+  "Toggle the subtree of ENTRY alone below BRANCH.
 A directory row inserts or removes its children.  A file row with a
-section handler expands or collapses its sections.  Leave the redraw
-to the caller."
+section handler expands or collapses its sections.  BRANCH names the
+printed copy, so a twin row keeps its own children and its own fold.
+Leave the redraw to the caller."
   (let ((path (tired-entry-path entry)))
     (cond
      ((tired--directory-entry-p entry)
-      (let ((directory (tired--path-key path)))
-        (if (tired--inserted-for-p directory (tired-entry-name entry))
-            (tired--forget-inserted-row entry)
-          (tired--insert-directory path entry))))
+      (if (tired--inserted-p path branch)
+          (tired--forget-inserted path branch)
+        (tired--insert-directory path branch)))
      ((tired-file-handler path)
-      (if (tired--expanded-p path)
-          (tired--collapse-path path)
-        (tired--expand-path path)))
+      (if (tired--expanded-p path branch)
+          (tired--collapse-path path branch)
+        (tired--expand-path path branch)))
      (t (user-error "No subtree at point")))))
 
 (defun tired-toggle-subdir ()
@@ -5549,14 +5681,16 @@ to the caller."
 A directory row inserts or removes its children.  A file row with a
 section handler expands or collapses its sections.  A section row at
 point folds or unfolds its own children, because a fold belongs to
-one section alone."
+one section alone.  A row expands below the printed copy that shows
+it, so two extra rows that name one path keep their own children and
+their own folds."
   (interactive)
   (let ((row (tired--row-at-point)))
     (if (and (tired-section-p row)
              (null tired--selection)
              (not (use-region-p)))
-        (tired--toggle-fold row)
-      (tired--apply-to-rows #'tired--toggle-tree))))
+        (tired--toggle-fold row (tired--row-branch))
+      (tired--apply-to-rows-per-branch #'tired--toggle-tree))))
 
 ;;; Commands
 
@@ -6452,7 +6586,7 @@ The directory contents come from `directory-files' and
   (setq-local tired--hide-dotfiles tired-hide-dotfiles)
   (setq-local tired--tables (make-hash-table :test #'equal))
   (setq-local tired--inserted (make-hash-table :test #'equal))
-  (setq-local tired--inserted-rows (make-hash-table :test #'equal))
+  (setq-local tired--row-branches [])
   (setq-local tired--watches nil)
   (setq-local tired--revert-timer nil)
   (setq-local tired--size-timer nil)

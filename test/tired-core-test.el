@@ -5117,18 +5117,19 @@ substring when the root was opened through a symbolic link."
             (tired link)
             (tired-test--goto "outside")
             (tired-toggle-subdir)
-            (should (tired--inserted-p outside))
+            (should (tired--inserted-anywhere-p outside))
             (let ((last (car (last (tired--visible-rows)))))
               (should (equal (tired-entry-name (car last)) "deep.txt"))
               (should (= 1 (cdr last)))))
         (ignore-errors (delete-directory outside t))))))
 
-(ert-deftest tired-extra-rows-each-expand-one-directory ()
+(ert-deftest tired-extra-rows-expand-on-their-own ()
   "Two extra rows may name one directory.
-Each of them shows the children of its own row, and a key inside one
-of them reaches the directory that both of them show.  Point and the
-mark stay on the row that a redraw started from, which a path alone
-cannot name."
+Each of them expands its own children, so a key below one of them
+leaves the twin collapsed, and a key on a directory inside one of
+them reaches that copy alone.  The rows stand outside the tree and
+the listing prints one path twice, so point and the mark restore by
+rank: a path alone cannot name the row that a redraw started from."
   (tired-test--with-fixture
     (let* ((outside (directory-file-name
                      (file-name-as-directory
@@ -5152,58 +5153,189 @@ cannot name."
           (progn
             (with-temp-file (expand-file-name "bin" outside)
               (insert "x"))
+            ;; Two entries per directory keep a plain row, so a child
+            ;; of a copy stays visible.
             (make-directory (expand-file-name "share/emacs/native-lisp"
                                               outside)
                             t)
             (make-directory (expand-file-name "share/emacs/site-lisp"
                                               outside)
                             t)
+            (dolist (name '("native-lisp/one.txt" "native-lisp/two.txt"
+                            "site-lisp/one.txt" "site-lisp/two.txt"))
+              (with-temp-file (expand-file-name (concat "share/emacs/" name)
+                                                outside)
+                (insert "x")))
             (tired root)
             (tired-test--goto "tired")
             (tired-toggle-subdir)
-            (should (tired--inserted-p outside))
+            (should (tired--inserted-p outside (cons "tired" outside)))
+            (should-not (tired--inserted-p outside (cons "default" outside)))
             (should (equal (tired-entry-name (tired--row-at-point))
                            "tired"))
             (should (equal (last (funcall names) 3)
                            '("default" "tired" "share/emacs")))
-            ;; The twin row inserts its own copy of the children, and
-            ;; lets go of it alone.
+            ;; The twin row expands its own copy of the children, and
+            ;; keeps its own expansion state.
             (tired-test--goto "default")
             (tired-toggle-subdir)
+            (should (tired--inserted-p outside (cons "default" outside)))
             (should (equal (tired-entry-name (tired--row-at-point))
                            "default"))
             (should (equal (last (funcall names) 4)
                            '("default" "share/emacs"
                              "tired" "share/emacs")))
-            ;; A key inside the second copy expands the directory that
-            ;; both copies show, and the redraw keeps point and the mark
-            ;; on the second copy.
+            ;; A key inside the second copy expands that copy alone,
+            ;; and the redraw keeps point and the mark on the second
+            ;; row of the pair.
             (tired-test--goto "share/emacs" 2)
             (should (= 2 (tired-test--row-occurrence (point))))
             (set-mark (point))
             (tired-toggle-subdir)
-            (should (equal (last (funcall names) 8)
-                           '("default" "share/emacs" "native-lisp" "site-lisp"
-                             "tired" "share/emacs" "native-lisp" "site-lisp")))
+            (should (equal (last (funcall names) 6)
+                           '("default" "share/emacs"
+                             "tired" "share/emacs"
+                             "native-lisp" "site-lisp")))
             (should (= 2 (tired-test--row-occurrence (point))))
             (should (= 2 (tired-test--row-occurrence (mark t))))
+            ;; The copy above expands on its own, and the copy below
+            ;; keeps the children that it already showed.
+            (tired-test--goto "share/emacs" 1)
             (tired-toggle-subdir)
-            (should (tired--inserted-p outside))
-            (should (equal (last (funcall names) 4)
-                           '("default" "share/emacs"
-                             "tired" "share/emacs")))
-            (should (= 2 (tired-test--row-occurrence (point))))
+            (should (equal (last (funcall names) 8)
+                           '("default" "share/emacs" "native-lisp" "site-lisp"
+                             "tired" "share/emacs"
+                             "native-lisp" "site-lisp")))
+            ;; A directory deeper in a branch expands that copy alone.
+            (tired-test--goto "native-lisp" 2)
+            (tired-toggle-subdir)
+            (should (= 1 (seq-count (lambda (name) (equal name "one.txt"))
+                                    (funcall names))))
+            (tired-toggle-subdir)
+            (should (= 0 (seq-count (lambda (name) (equal name "one.txt"))
+                                    (funcall names))))
             ;; Each row lets go of the directory alone.
             (tired-test--goto "tired")
             (tired-toggle-subdir)
-            (should (tired--inserted-p outside))
+            (should (tired--inserted-p outside (cons "default" outside)))
+            (should-not (tired--inserted-p outside (cons "tired" outside)))
             (should (equal (last (funcall names) 3)
-                           '("default" "share/emacs" "tired")))
+                           '("native-lisp" "site-lisp" "tired")))
             (tired-test--goto "default")
             (tired-toggle-subdir)
-            (should-not (tired--inserted-p outside))
+            (should-not (tired--inserted-anywhere-p outside))
             (should (equal (last (funcall names) 2)
                            '("default" "tired"))))
+        (ignore-errors (delete-directory outside t))))))
+
+(ert-deftest tired-extra-rows-expand-a-file-apart ()
+  "Two extra rows may name one file, and its sections follow the row.
+A file opens below the printed copy that a command reached, and a
+fold belongs to that copy as well, so folding a section in one copy
+leaves the section of the twin open."
+  (tired-test--with-fixture
+    (let* ((outside (directory-file-name
+                     (file-name-as-directory
+                      (make-temp-file "tired-outside-" t))))
+           (tired-extra-row-functions
+            (list (lambda (_root)
+                    (mapcar (lambda (name)
+                              (cons (tired--entry-create
+                                     :name name
+                                     :path outside
+                                     :type 'symlink
+                                     :link outside
+                                     :mode "lrwxrwxrwx")
+                                    0))
+                            '("default" "tired"))))))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "notes.org" outside)
+              (insert "* One\n** Child\n* Two\n"))
+            (tired root)
+            (tired-test--goto "tired")
+            (tired-toggle-subdir)
+            (tired-test--goto "default")
+            (tired-toggle-subdir)
+            (should (equal (last (mapcar #'tired-entry-name
+                                         (tired--visible-entries))
+                                 4)
+                           '("default" "notes.org" "tired" "notes.org")))
+            ;; A file opens below the first copy alone.
+            (tired-test--goto "notes.org" 1)
+            (tired-expand-file)
+            (should (= 3 (length (tired-test--sections))))
+            (should (tired--expanded-p (expand-file-name "notes.org" outside)
+                                       (cons "default" outside)))
+            (should-not (tired--expanded-p
+                         (expand-file-name "notes.org" outside)
+                         (cons "tired" outside)))
+            ;; The second copy opens on its own.
+            (tired-test--goto "notes.org" 2)
+            (tired-expand-file)
+            (should (= 6 (length (tired-test--sections))))
+            ;; A fold in the second copy hides the child there alone.
+            (goto-char (point-min))
+            (let ((seen 0) (found nil))
+              (while (and (not found) (not (eobp)))
+                (let ((row (tired--row-at-point)))
+                  (when (and (tired-section-p row)
+                             (equal (tired-section-label row) "One")
+                             (= 2 (setq seen (1+ seen))))
+                    (setq found t))
+                  (unless found (forward-line 1))))
+              (should found))
+            (tired-toggle-subdir)
+            (should (= 1 (seq-count (lambda (row) (equal (car row) "Child"))
+                                    (tired-test--sections))))
+            (should (= 5 (length (tired-test--sections)))))
+        (ignore-errors (delete-directory outside t))))))
+
+(ert-deftest tired-a-row-command-uses-the-branch-of-each-row ()
+  "A command on several rows gives each row its own branch.
+A selection can hold a tree row while point stands in an extra
+branch.  The tree row then expands in the tree, because the state
+must land in a branch that prints a row: a key that no row shows
+would hide the children and a later key could never reach them
+again."
+  (tired-test--with-fixture
+    (let* ((outside (directory-file-name
+                     (file-name-as-directory
+                      (make-temp-file "tired-outside-" t))))
+           (tired-extra-row-functions
+            (list (lambda (_root)
+                    (mapcar (lambda (name)
+                              (cons (tired--entry-create
+                                     :name name
+                                     :path outside
+                                     :type 'symlink
+                                     :link outside
+                                     :mode "lrwxrwxrwx")
+                                    0))
+                            '("default" "tired"))))))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "bin" outside) (insert "x"))
+            (tired root)
+            (tired-test--goto "tired")
+            (tired-toggle-subdir)
+            (tired-test--goto "default")
+            (tired-toggle-subdir)
+            ;; Select a tree row, then run the command from a branch.
+            (tired-test--goto "sub")
+            (tired-select-toggle)
+            (tired-test--goto "tired")
+            (tired-toggle-subdir)
+            (should (tired--inserted-p (expand-file-name "sub" root)))
+            (should (member "deep/leaf.txt" (mapcar #'tired-entry-name
+                                                    (tired--visible-entries))))
+            ;; The key on the tree row still works, both ways.
+            (tired-select-none)
+            (tired-test--goto "sub")
+            (tired-toggle-subdir)
+            (should-not (tired--inserted-p (expand-file-name "sub" root)))
+            (tired-toggle-subdir)
+            (should (tired--inserted-p (expand-file-name "sub" root))))
         (ignore-errors (delete-directory outside t))))))
 
 (ert-deftest tired-next-line-keeps-the-name-offset-of-a-deep-row ()

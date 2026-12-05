@@ -1033,11 +1033,11 @@ carries the process id.  A set option wins."
       (tired-insert-subdir)
       (let ((key (tired--path-key (expand-file-name "sub" root))))
         (should (gethash key tired--tables))
-        (should (gethash key tired--inserted))
+        (should (tired--inserted-p key))
         (tired-test--goto "sub")
         (tired-delete-now)
         (should-not (gethash key tired--tables))
-        (should-not (gethash key tired--inserted))
+        (should-not (tired--inserted-p key))
         (should-not (member "sub" (tired-test--names)))))))
 
 (ert-deftest tired-delete-refreshes-only-affected-buffers ()

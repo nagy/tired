@@ -328,7 +328,7 @@ walk the children of the inserted path below the row itself."
                 (tired--redraw)
                 (tired-test--goto "hello")
                 (tired-toggle-subdir)
-                (should (tired--inserted-p store))
+                (should (tired--inserted-anywhere-p store))
                 (let ((last (car (last (tired--visible-rows)))))
                   (should (equal (tired-entry-name (car last)) "bin"))
                   (should (= 1 (cdr last)))))))
@@ -354,15 +354,15 @@ walk the children of the inserted path below the row itself."
                 (should (member "bin" (tired-test--nixos-names)))
                 (tired-test--goto "hello")
                 (tired-toggle-subdir)
-                (should-not (tired--inserted-p store))
+                (should-not (tired--inserted-anywhere-p store))
                 (should-not (member "bin" (tired-test--nixos-names))))))
         (ignore-errors (delete-directory store t))))))
 
 (ert-deftest tired-nixos-package-rows-name-one-store-path ()
   "Two package attributes may name one store path.
-`TAB' expands the row at point, the twin row shows the children on
-its own, and a key below one of them expands the store directory
-under both while point stays where it was."
+`TAB' expands the row at point alone, so the twin row keeps its own
+children, and a key below one of them expands that copy alone while
+point stays where it was."
   (tired-test--with-fixture
     (let* ((store (directory-file-name (make-temp-file "tired-store-" t)))
            (names (lambda ()
@@ -385,7 +385,7 @@ under both while point stays where it was."
                 (tired--redraw)
                 (tired-test--goto "tired")
                 (tired-toggle-subdir)
-                (should (tired--inserted-p store))
+                (should (tired--inserted-anywhere-p store))
                 (should (equal (tired-entry-name (tired--row-at-point))
                                "tired"))
                 (should (equal (last (funcall names) 2)
@@ -395,14 +395,13 @@ under both while point stays where it was."
                 (should (equal (last (funcall names) 4)
                                '("default" "share/emacs"
                                  "tired" "share/emacs")))
-                ;; The key on the second copy reaches the store path
-                ;; that both rows show, and point stays on that copy.
+                ;; The key on the second copy reaches that copy alone,
+                ;; and point stays on it.
                 (tired-test--goto "share/emacs" 2)
                 (tired-toggle-subdir)
-                (should (equal (last (funcall names) 8)
-                               '("default" "share/emacs" "native-lisp"
-                                 "site-lisp" "tired" "share/emacs"
-                                 "native-lisp" "site-lisp")))
+                (should (equal (last (funcall names) 6)
+                               '("default" "share/emacs" "tired"
+                                 "share/emacs" "native-lisp" "site-lisp")))
                 (should (= 2 (tired-test--row-occurrence (point)))))))
         (ignore-errors (delete-directory store t))))))
 

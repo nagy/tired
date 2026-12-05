@@ -1690,11 +1690,13 @@ directory, so the key reports that the row holds no subtree.
 Two package rows can name one store path, as =packages.default= and
 =packages.tired= do, and =TAB= expands each of them on its own, so
 both rows can show that store path at once.  An expansion belongs to
-the directory and not to the row, so =TAB= on =share/emacs= below
-either row opens that directory below both, and point stays on the row
-that the key acted on.
-=docs/adr/0047-print-one-directory-below-every-extra-row.md= holds the
-reason that the directory and not the printed row owns an expansion.
+the printed row, so =TAB= on =share/emacs= below one row opens that
+directory below that row alone, and the other row keeps the rows that
+it showed.  The sections of a file follow the same rule: one copy
+opens the file, and folds a section, apart from the twin.  Point stays
+on the row that the key acted on.
+=docs/adr/0048-let-one-extra-row-expand-alone.md= holds the reason that
+the row and not the directory owns an expansion.
 
 nixos.el is optional, and the module loads without it.  Without it the
 group stays empty.  Set =tired-nixos-flake-packages= back to nil and
