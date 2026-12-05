@@ -571,6 +571,22 @@ for its own header line."
     (should (= (- 80 (tired--fixed-column-width))
                (nth 1 (aref tabulated-list-format 0))))))
 
+(ert-deftest tired-printed-row-fits-the-window ()
+  "The printed rows stay inside the width the name column was sized for.
+The column widths and the pad spaces together must not pass the
+window, or the last column loses its digits on the right edge."
+  (tired-test--with-fixture
+    (with-temp-file (expand-file-name (make-string 80 ?x)) (insert "x"))
+    (tired root)
+    (cl-letf (((symbol-function 'window-width) (lambda (&rest _) 80)))
+      (tired-refresh))
+    (goto-char (point-min))
+    (while (not (eobp))
+      (should (<= (tired-test--rendered-width
+                   (line-beginning-position) (line-end-position))
+                  80))
+      (forward-line 1))))
+
 (ert-deftest tired-window-size-change-resizes-name-column ()
   "A window size change updates the name column width."
   (tired-test--with-fixture
@@ -1740,7 +1756,7 @@ the last digit of `4755' lines up with `755'."
     (let ((column (aref (tired--format 20) 4)))
       (should (= 4 (nth 1 column)))
       (should (plist-get (nthcdr 3 column) :right-align)))
-    (should (= 41 (tired--fixed-column-width)))
+    (should (= 43 (tired--fixed-column-width)))
     (should (<= (string-width
                  (tired--mode-cell
                   (tired--entry-create :name "s" :type 'file
@@ -1748,7 +1764,7 @@ the last digit of `4755' lines up with `755'."
                 4)))
   (let ((tired-short-mode nil))
     (should (= 10 (nth 1 (aref (tired--format 20) 4))))
-    (should (= 47 (tired--fixed-column-width)))))
+    (should (= 49 (tired--fixed-column-width)))))
 
 (ert-deftest tired-mode-sort-value-reads-the-permission-bits ()
   "A mode sort compares the octal number, not the long string."
@@ -3212,15 +3228,15 @@ forced walk waits for the display that follows."
     (let ((tired-short-date nil))
       (should (= 16 (nth 1 (aref (tired--format 20) 3))))
       (should (= 16 (tired--modified-places)))
-      (should (= 47 (tired--fixed-column-width))))
+      (should (= 49 (tired--fixed-column-width))))
     (let ((tired-short-date t))
       (should (= 10 (nth 1 (aref (tired--format 20) 3))))
       (should (= 10 (tired--modified-places)))
-      (should (= 41 (tired--fixed-column-width))))
+      (should (= 43 (tired--fixed-column-width))))
     (let ((tired-date-format "%Y-%m-%d %H:%M:%S"))
       (should (= 19 (tired--modified-places)))
       (should (= 19 (nth 1 (aref (tired--format 20) 3))))
-      (should (= 50 (tired--fixed-column-width))))))
+      (should (= 52 (tired--fixed-column-width))))))
 
 (ert-deftest tired-name-face-survives-font-lock ()
   "Font-lock refontification does not strip the directory face."

@@ -214,6 +214,28 @@ space, as `tabulated-list-print-col' pads it, so the widths of
           (when line
             (string-trim (substring line offset (+ offset width)))))))))
 
+(defun tired-test--rendered-width (start end)
+  "Return the display width of the printed line from START to END.
+A `display' property of `(space :align-to COLUMN)' stretches its run
+to COLUMN, and a string value shows that string alone, so the plain
+character count of the line is no measure of the layout."
+  (let ((position start)
+        (width 0))
+    (while (< position end)
+      (let* ((display (get-text-property position 'display))
+             (next (or (next-single-property-change position 'display
+                                                   nil end)
+                       end)))
+        (cond
+         ((and (consp display) (eq (car display) 'space))
+          (setq width (or (plist-get (cdr display) :align-to) width)))
+         ((stringp display)
+          (setq width (+ width (string-width display))))
+         (t
+          (setq width (+ width (- next position)))))
+        (setq position next)))
+    width))
+
 (defun tired-test--header-string ()
   "Return the header line of the current listing as one string.
 The printer builds the header from several strings, and the column

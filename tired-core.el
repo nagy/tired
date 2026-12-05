@@ -173,7 +173,12 @@
 ;;   `tired-short-date' gives the ten of `tired--short-date-format'.
 ;;   Its pad-right space alone keeps one space before the Mode cell, and
 ;;   `tired--modified-places' measures the stamp, so a longer format
-;;   widens the column instead of sliding the Mode cell right.
+;;   widens the column instead of sliding the Mode cell right.  The name
+;;   column takes the window width minus every other column, so
+;;   `tired--fixed-column-width' counts the pad space of the name, the
+;;   size, the elements and the modified column: a column that joins
+;;   the line belongs in that sum, or the row passes the window and the
+;;   Mode column loses its last digits at the right edge.
 ;; - The name column start is the line start and its cell holds two
 ;;   spaces per depth level.  `tired--beginning-of-name' skips those
 ;;   spaces through `forward-line', which the byte compiler accepts
@@ -3411,13 +3416,15 @@ widens the column, and `tired-short-date' takes the ten digits of
 (defun tired--fixed-column-width ()
   "Return the width of the columns that keep their size.
 The sum covers the size, modification time, elements and mode
-columns, the left padding and the space after the name column.
-The mode column takes ten places in the long form and four in the
-short form of `tired-short-mode', so its four digits align right.
-The modified column takes the places of
+columns and the pad space that closes the name, the size, the
+elements and the modified column, because
+`tabulated-list-print-col' writes one space after every column but
+the last.  The mode column takes ten places in the long form and
+four in the short form of `tired-short-mode', so its four digits
+align right.  The modified column takes the places of
 `tired--modified-places'."
   (declare (side-effect-free t))
-  (+ 21 (tired--modified-places) (if tired-short-mode 4 10)))
+  (+ 23 (tired--modified-places) (if tired-short-mode 4 10)))
 
 (defun tired--name-column-width (&optional window)
   "Return the width of the name column for WINDOW.
