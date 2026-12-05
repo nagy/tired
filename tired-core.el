@@ -4971,16 +4971,22 @@ IGNORE-AUTO and NOCONFIRM are accepted for `revert-buffer-function'."
   "Move point to the first character of the name on the current line.
 The name column starts at the line start, and its cell holds two
 spaces per depth level, so skipping the spaces reaches the first
-character of the name."
+character of the name.  A line that holds no row, such as the blank
+separator of a group or the empty line below the last row, keeps
+point at the line start, because the printer pads its cells with
+spaces that lead to no name."
   (beginning-of-line)
-  (skip-chars-forward " ")
+  (when (tired--row-at-point)
+    (skip-chars-forward " "))
   (point))
 
 (defun tired--name-offset (&optional position)
   "Return the distance from the start of the name to POSITION.
 POSITION defaults to point.  The distance counts from the first
 character of the name, so it skips the indent of a nested row, and
-a point before that character gives a negative distance."
+a point before that character gives a negative distance.  A line
+that holds no row has no name to count from, so its distance counts
+from the line start."
   (save-excursion
     (when position
       (goto-char position))
@@ -4989,11 +4995,14 @@ a point before that character gives a negative distance."
 (defun tired--goto-name-offset (offset)
   "Move point OFFSET characters past the first character of the name.
 Stop at the name start for a negative OFFSET, and at the line end
-for an OFFSET past the line, so point never leaves its row."
+for an OFFSET past the line, so point never leaves its row.  A line
+that holds no row has no name, so point stays at the line start."
   (let ((start (tired--beginning-of-name)))
-    (goto-char (max start
-                    (min (+ start (or offset 0))
-                         (line-end-position))))))
+    (goto-char (if (tired--row-at-point)
+                   (max start
+                        (min (+ start (or offset 0))
+                             (line-end-position)))
+                 start))))
 
 (defun tired--redraw-at-name ()
   "Redraw the listing and put point at the start of the name it shows.
@@ -5011,9 +5020,14 @@ LINES is positive for a move down.  A no-edit listing puts point on
 the first character of the name, past the depth indent.  A name edit
 keeps the distance from that first character, so the motion never
 pulls the cursor out of a name that the user edits.  The distance
-stops at the line end, so point never leaves its row."
+stops at the line end, so point never leaves its row.  A line that
+holds no row puts point at the line start."
   (if tired--name-edit
-      (let ((offset (tired--name-offset)))
+      ;; A line that holds no row holds no name to keep an offset in,
+      ;; so the motion starts the name of the new row at its start.
+      (let ((offset (if (tired--row-at-point)
+                        (tired--name-offset)
+                      0)))
         (forward-line lines)
         (tired--goto-name-offset offset))
     (forward-line lines)

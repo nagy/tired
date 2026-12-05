@@ -140,7 +140,9 @@ when it runs.
   collapses that directory below every copy.  Point, the mark and the
   window views come back to their own row through
   `tired--row-rank', because a path names two printed rows there.
-  See `docs/adr/0047'.
+  See `docs/adr/0047'.  A line that holds no row, such as that blank
+  line, keeps point at the line start, because the printer pads its
+  empty cells into spaces that lead to no name.
 
 - A rule in `tired-persistent-files` states that a file never
   changes, so `tired--persistent-file-cache` holds its size for the

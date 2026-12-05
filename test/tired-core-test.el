@@ -4983,6 +4983,42 @@ again under the stub."
     (should (equal (tired-entry-name (tired--row-at-point)) "alpha.txt"))
     (should (= 3 (tired--name-offset)))))
 
+(ert-deftest tired-line-motions-stop-at-the-start-of-a-rowless-line ()
+  "A line without a row keeps point at its start.
+The blank separator of a group holds no name, so the motion stops at
+the line start instead of skipping the spaces that the printer pads
+its empty cells with."
+  (tired-test--with-fixture
+    (let ((tired-extra-row-functions
+           (list (lambda (_root) (list (cons nil 0))))))
+      (tired root)
+      (tired-goto-last-entry)
+      (tired-next-line)
+      (should-not (tired--row-at-point))
+      (should (= (point) (line-beginning-position)))
+      (tired-previous-line)
+      (should (tired-entry-p (tired--row-at-point)))
+      (should (= 0 (current-column)))
+      (tired-next-line)
+      (should (= (point) (line-beginning-position))))))
+
+(ert-deftest tired-name-edit-from-the-padding-of-a-blank-line-lands-on-the-name ()
+  "A point inside the padding of a rowless line holds no name offset.
+The motion starts the name of the row that it reaches."
+  (tired-test--with-fixture
+    (let ((tired-extra-row-functions
+           (list (lambda (_root) (list (cons nil 0))))))
+      (tired root)
+      (tired-edit-names)
+      (tired-goto-last-entry)
+      (tired-next-line)
+      (should-not (tired--row-at-point))
+      (goto-char (+ (line-beginning-position) 10))
+      (tired-previous-line)
+      (should (tired-entry-p (tired--row-at-point)))
+      (should (= 0 (current-column)))
+      (should (= (point) (tired--beginning-of-name))))))
+
 (ert-deftest tired-extra-row-prints-the-children-of-an-outside-directory ()
   "An extra row may name a directory outside the root.
 The walk keys a directory by its place below the root, and that rule
