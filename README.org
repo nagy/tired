@@ -1079,6 +1079,16 @@ at its next redraw.
 reasons for the option, its precedence over =tired-date-format= and the
 width that follows the stamp.
 
+A path under =/nix/store/= carries the epoch, because a Nix build
+stamps its output that way, so its Modified cell prints in
+=tired-ignored-face= the way a mode that its type expects does.
+=tired-ignored-date-directory= names that directory and starts as
+=/nix/store/=, so a GNU store takes its own name there.  The rule
+reads the path and the time, so a date that a build chose keeps the
+plain face.  Set the option to nil and the column keeps =tired-date=
+everywhere, which also covers a file that an unpacked archive left at
+the epoch.
+
 *** Name column and colors
 
 The name column fits the longest entry, clamped to the window width.
@@ -1170,6 +1180,10 @@ The mode column dims in =tired-ignored-face= when the bits match the
 expectation of the entry type, so the unusual rows keep the plain
 face.  The dim holds in both forms.  It covers the whole cell, so a
 matching row paints no write face.
+
+The Modified column dims in the same face when a path below
+=tired-ignored-date-directory= carries the epoch, so the date that a
+build stamped stands out as no date at all.
 
 A directory row ends with a slash.  That slash takes the
 =tired-directory-suffix-face= face, which inherits =parenthesis=, so a

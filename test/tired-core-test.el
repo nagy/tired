@@ -3202,6 +3202,78 @@ forced walk waits for the display that follows."
       (should (string= cell (format-time-string tired-date-format
                                                 (tired-entry-mtime entry)))))))
 
+(ert-deftest tired-date-cell-dims-the-epoch-of-the-store ()
+  "A store path carries the epoch, so its Modified cell tells nothing.
+The rule reads the path and the time, so a date that a build chose
+stays in `tired-date'."
+  (let ((tired-short-date nil))
+    (let* ((entry (tired--entry-create
+                   :name "bin"
+                   :path "/nix/store/abc-hello/bin"
+                   :type 'file
+                   :mtime 1))
+           (cell (tired--date-cell entry)))
+      (should (string= cell (format-time-string tired-date-format 1)))
+      (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))
+      (should (eq 'tired-ignored-face
+                  (get-text-property 0 'font-lock-face cell)))
+      (should (eq 'tired-ignored-face
+                  (get-text-property (1- (length cell)) 'face cell)))))
+  (let ((tired-short-date t))
+    (let* ((entry (tired--entry-create
+                   :name "bin"
+                   :path "/nix/store/abc-hello/bin"
+                   :type 'file
+                   :mtime 1))
+           (cell (tired--date-cell entry)))
+      (should (string= cell (format-time-string "%y%m%d%H%M" 1)))
+      (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))
+      (should (eq 'tired-ignored-face (get-text-property 9 'face cell))))))
+
+(ert-deftest tired-ignored-date-directory-is-a-user-option ()
+  "The store directory of the dim is an option, and nil turns it off."
+  (should (custom-variable-p 'tired-ignored-date-directory))
+  (let* ((tired-short-date nil)
+         (tired-ignored-date-directory nil)
+         (entry (tired--entry-create
+                 :name "bin"
+                 :path "/nix/store/abc-hello/bin"
+                 :type 'file
+                 :mtime 1))
+         (cell (tired--date-cell entry)))
+    (should-not (tired--date-expected-p entry))
+    (should (eq 'tired-date (get-text-property 0 'face cell)))))
+
+(ert-deftest tired-date-epoch-matches-a-directory-without-a-slash ()
+  "A directory option reaches its entries with or without the slash."
+  (let ((entry (tired--entry-create
+                :name "bin"
+                :path "/nix/store/abc-hello/bin"
+                :type 'file
+                :mtime 1)))
+    (dolist (directory '("/nix/store/" "/nix/store"))
+      (let ((tired-ignored-date-directory directory))
+        (should (tired--date-expected-p entry))))))
+
+(ert-deftest tired-date-cell-keeps-a-dated-store-path-plain ()
+  "Only the epoch of the store dims, and only inside the store."
+  (let ((tired-short-date nil))
+    (dolist (case '(("/nix/store/abc-hello/bin" 1700000000)
+                    ("/tmp/abc-hello/bin" 1)
+                    ("/nix/store/abc-hello/bin" nil)))
+      (let* ((entry (tired--entry-create
+                     :name "bin"
+                     :path (nth 0 case)
+                     :type 'file
+                     :mtime (nth 1 case)))
+             (cell (tired--date-cell entry)))
+        (if (nth 1 case)
+            (progn
+              (should (eq 'tired-date (get-text-property 0 'face cell)))
+              (should-not (eq 'tired-ignored-face
+                              (get-text-property 0 'face cell))))
+          (should (equal "" cell)))))))
+
 (ert-deftest tired-short-date-cell-prints-ten-digits ()
   "`tired-short-date' prints `%y%m%d%H%M' and bolds the day digits."
   (tired-test--with-fixture

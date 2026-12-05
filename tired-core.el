@@ -165,6 +165,12 @@
 ;;   write face, because `777' covers a symbolic link whole.  The sort
 ;;   keeps reading `tired--mode-octal' alone, so a new expectation
 ;;   belongs in that one function.
+;; - The Modified cell dims the same way when a path of
+;;   `tired-ignored-date-directory' carries the epoch, which a Nix
+;;   build stamps on every path that it puts in the store.  The rule
+;;   reads the path and the time, so a date that a build chose reads
+;;   like the Mode bits that a type expects, and the sort still reads
+;;   `tired-entry-mtime' alone.
 ;; - `tabulated-list-print-col' pads a right-aligned cell with a
 ;;   `display' property of `(space :align-to COLUMN)', so a text
 ;;   terminal stretches that run to an absolute column.  The raw space
@@ -512,6 +518,17 @@ the sixteen of the default long form, so the name column gains room
 for six more.  The CSV and text exports keep `tired-date-format'
 either way."
   :type 'boolean)
+
+(defcustom tired-ignored-date-directory "/nix/store/"
+  "Directory whose entries carry the epoch as their modification time.
+A build stamps one second past the epoch on every path that it puts
+in the Nix store, so the Modified cell of such a row holds a date
+that no build chose, and it dims in `tired-ignored-face' the way a
+mode that its type expects does.  A nil value turns the dim off, so
+a file whose archive left the epoch keeps the plain face.  A
+listing takes the value at its next redraw."
+  :type '(choice (const :tag "Off" nil) directory)
+  :group 'tired)
 
 (defcustom tired-short-mode t
   "When non-nil, print the Mode column in octal.
@@ -910,7 +927,9 @@ The slash stays a separate run of text, so a theme colors it alone.")
   "Face for names that match `completion-ignored-extensions'.
 An empty directory takes the face too, so a row that holds no byte
 dims as one run.  The Mode column takes the face for a permission
-set that the entry type expects.")
+set that the entry type expects, and so does the Modified column for
+the epoch that a build stamps on a path of
+`tired-ignored-date-directory'.")
 
 (defface tired-perm-write-face
   '((t :inherit dired-perm-write))
@@ -3366,26 +3385,57 @@ matching symlink holds `777' and the whole cell already dims."
 (defconst tired--short-date-format "%y%m%d%H%M"
   "Format string of the ten digits that `tired-short-date' prints.")
 
+(defun tired--date-expected-p (entry)
+  "Return non-nil when the Modified cell of ENTRY holds no date.
+A path below `tired-ignored-date-directory' carries the epoch, so the
+cell tells the user nothing about the file and dims.  A nil
+directory turns the dim off."
+  (declare (side-effect-free t))
+  (let ((directory tired-ignored-date-directory)
+        (mtime (tired-entry-mtime entry))
+        (path (tired-entry-path entry)))
+    (and (stringp directory)
+         (stringp path)
+         (numberp mtime)
+         (<= 0 mtime 1)
+         (string-prefix-p (file-name-as-directory directory) path))))
+
+(defun tired--modified-format ()
+  "Return the format string that the Modified column prints.
+`tired-short-date' wins over `tired-date-format'."
+  (declare (side-effect-free t))
+  (if tired-short-date tired--short-date-format tired-date-format))
+
+(defun tired--date-text (mtime)
+  "Return the Modified cell text that MTIME prints, without a face."
+  (declare (side-effect-free t))
+  (format-time-string (tired--modified-format) mtime))
+
 (defun tired--date-cell (entry)
   "Return the Modified column string for ENTRY.
 With `tired-short-date' set, the cell holds the ten digits of
 `tired--short-date-format', such as `2611281309', and its six date
 digits carry `tired-date-day' beside `tired-date'.  The other form
-prints `tired-date-format' in `tired-date' alone."
+prints `tired-date-format' in `tired-date' alone.
+
+A cell whose time is the epoch inside `tired-ignored-date-directory'
+dims as one run in `tired-ignored-face', so a date that a build
+stamped stands out as no date at all."
   (declare (side-effect-free t))
-  (let ((mtime (tired-entry-mtime entry))
-        (faces (tired--face-properties 'tired-date)))
-    (if (null mtime)
-        ""
-      (if (not tired-short-date)
-          (apply #'propertize (format-time-string tired-date-format mtime)
-                 faces)
-        (let ((cell (apply #'propertize
-                           (format-time-string tired--short-date-format mtime)
-                           faces)))
+  (let ((mtime (tired-entry-mtime entry)))
+    (cond
+     ((null mtime) "")
+     ((tired--date-expected-p entry)
+      (apply #'propertize (tired--date-text mtime)
+             (tired--face-properties 'tired-ignored-face)))
+     (t
+      (let ((cell (apply #'propertize (tired--date-text mtime)
+                         (tired--face-properties 'tired-date))))
+        (when tired-short-date
           (add-text-properties
-           0 6 (tired--face-properties '(tired-date tired-date-day)) cell)
-          cell)))))
+           0 6 (tired--face-properties '(tired-date tired-date-day))
+           cell))
+        cell)))))
 
 (defun tired--row (row depth)
   "Return the tabulated list row for ROW at DEPTH.
@@ -3465,10 +3515,7 @@ The width follows the stamp, so a longer `tired-date-format'
 widens the column, and `tired-short-date' takes the ten digits of
 `tired--short-date-format'."
   (declare (side-effect-free t))
-  (string-width (format-time-string (if tired-short-date
-                                        tired--short-date-format
-                                      tired-date-format)
-                                    0)))
+  (string-width (format-time-string (tired--modified-format) 0)))
 
 (defun tired--fixed-column-width ()
   "Return the width of the columns that keep their size.
