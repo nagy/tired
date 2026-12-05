@@ -3612,10 +3612,12 @@ and the slash that closes a directory name."
 (defun tired--name-region-at (row columns start end)
   "Return the region that shows the name of ROW among COLUMNS.
 START and END bound the printed line of ROW.  The name column starts
-at the line start, and its cell holds two spaces per depth level, so
-the printed cell minus the name text gives the indent.  Return nil
-when the indent pushes the name past END, which a narrow window does
-to a name that the print cut."
+at the line start, and its cell holds spaces before the name, one
+pair per depth level, so the printed cell minus the name text gives
+that indent.  Return nil when ROW or COLUMNS is nil, and when the
+line stops before the indented name starts.  A narrow window keeps
+the whole cell in the buffer and hides its tail at display time, so
+END still holds the name."
   (when (and row columns)
     (let* ((cell (aref columns 0))
            (indent (- (length cell) (length (tired--row-name-cell row))))
@@ -4201,9 +4203,7 @@ Such a row stands for every level of the chain, so a directory that
 own.  The row alone answers the leaf of the chain, and
 `tired--component-path' says which level a component names.  The
 component carries the face and the mouse help of a plain row, and
-`tired-path-at-point' answers the path that PATH names.  Move point
-to the start of the name when the printed cell cuts the component
-away, because the row still stands for PATH."
+`tired-path-at-point' answers the path that PATH names."
   (when (and (tired-entry-p row)
              (tired-entry-collapsed row)
              (string-prefix-p (concat (tired--path-key path) "/")
@@ -4213,12 +4213,14 @@ away, because the row still stands for PATH."
            (regions (tired--name-component-regions row (tired--name-region)))
            (index 0)
            (found nil))
+      ;; The regions come from the printed cell and COUNT from the
+      ;; entry name, so the guard keeps a motion safe if the two ever
+      ;; disagree.
       (while (and (not found) (< index count))
         (when (equal (tired--path-key (tired--component-path row index)) path)
-          (if-let* ((region (nth index regions)))
-              (goto-char (car region))
-            (tired--beginning-of-name))
-          (setq found t))
+          (when-let* ((region (nth index regions)))
+            (goto-char (car region))
+            (setq found t)))
         (setq index (1+ index)))
       found)))
 
