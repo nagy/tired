@@ -2557,6 +2557,25 @@ hidden."
         (should-not (tired--directory-total (expand-file-name "sub" root)))
         (should (= 0 reads))))))
 
+(ert-deftest tired--size-ancestor-p-stops-at-the-filesystem-root ()
+  "A row of the root listing asks about no ancestor and returns.
+The parent of the root is the root, so a walk that stopped only when
+it left the listed directory would never end.  KEY names a directory
+row, DIRECTORIES holds the rows of the listing, and the root is never
+one of them."
+  (let ((tired--directory "/")
+        (directories (make-hash-table :test #'equal)))
+    (should-not (tired--size-ancestor-p "/usr" directories))
+    (should-not (tired--size-ancestor-p "/usr/lib" directories))))
+
+(ert-deftest tired--size-ancestor-p-finds-a-row-above ()
+  "A directory row below another row takes no walk of its own."
+  (let ((tired--directory "/tmp/root/")
+        (directories (make-hash-table :test #'equal)))
+    (puthash "/tmp/root/sub" t directories)
+    (should (tired--size-ancestor-p "/tmp/root/sub/deep" directories))
+    (should-not (tired--size-ancestor-p "/tmp/root/other" directories))))
+
 (ert-deftest tired-size-budget-stops-a-pass ()
   "A spent budget leaves the walk in the queue for a later pass."
   (tired-test--with-fixture

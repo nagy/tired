@@ -3008,13 +3008,16 @@ asked for the walk, so its listing takes ownership of the new one."
 (defun tired--size-ancestor-p (key directories)
   "Return non-nil when a directory above KEY waits for a walk.
 DIRECTORIES holds the keys that the redraw collected.  Stop at the
-shown directory, so no row above the listing counts as an ancestor."
+shown directory, so no row above the listing counts as an ancestor.
+The parent of the filesystem root is the root, so the walk also stops
+at the ceiling itself, or a listing of `/` would never end."
   (declare (side-effect-free t))
   (let ((ceiling (tired--path-key tired--directory))
         (parent (directory-file-name (file-name-directory key)))
         found)
     (while (and parent
                 (not found)
+                (not (equal parent ceiling))
                 (string-prefix-p (file-name-as-directory ceiling)
                                  (file-name-as-directory parent)))
       (setq found (gethash parent directories)
