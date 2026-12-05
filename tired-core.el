@@ -71,8 +71,12 @@
 ;;   a remote directory, because each read there costs a network round
 ;;   trip.
 ;; - `tired--redraw' walks the tree once into `tired--rows', sizes the
-;;   name column, prints vector rows, restores point by row key, the
-;;   mark and the window views, then repaints and syncs the watches.
+;;   name column, prints vector rows, restores point by row key and
+;;   rank, the mark and the window views, then repaints and syncs the
+;;   watches.  A rank counts the printed rows above one that show the
+;;   same file, because an extra row walks a branch of its own: two
+;;   package rows that name one store path print one directory twice,
+;;   and a path alone then names no printed row.
 ;;   It binds `tired--name-cells', so one row builds its cell once for
 ;;   the width pass, the print and the mouse region, and it records the
 ;;   window width in `tired--name-column-window-width', so a resize
@@ -1013,6 +1017,13 @@ prints, or nil for an empty cell."
 (defvar-local tired--inserted nil
   "Hash table of directories whose children appear in the listing.")
 
+(defvar-local tired--inserted-rows nil
+  "Hash table of the rows that a command inserted a directory for.
+Keyed by `tired--path-key'.  An extra row stands outside the tree,
+and two of them can name one directory, as two flake package
+attributes share a store path, so the listing shows the children of
+every row that asked for them.")
+
 (defvar-local tired--sort-key 'name
   "Column used to sort the listing.
 One of `name', `size', `modified', `elements' or `mode'.")
@@ -1599,6 +1610,29 @@ it lists after every row that has one, in both directions."
        (gethash (tired--path-key directory)
                 tired--inserted)))
 
+(defun tired--inserted-for-p (path name)
+  "Return non-nil when the listing inserted PATH for the row named NAME.
+An insert records the row that asked for it, because two extra rows
+can name one directory: two flake package attributes share the
+store path that both rows point at.  Each of those rows shows the
+children below itself.  A path that no row recorded, such as one
+that the whole-tree fill inserted, counts for every name."
+  (declare (side-effect-free t))
+  (and (tired--inserted-p path)
+       (let ((names (and (hash-table-p tired--inserted-rows)
+                         (gethash (tired--path-key path)
+                                  tired--inserted-rows))))
+         (or (null names)
+             (member name names)))))
+
+(defun tired--inserted-name-p (path)
+  "Return non-nil when a row of the listing inserted PATH.
+A path that a command inserted without a row, as the whole-tree
+fill does, answers nil here and counts for every row."
+  (declare (side-effect-free t))
+  (and (hash-table-p tired--inserted-rows)
+       (gethash (tired--path-key path) tired--inserted-rows)))
+
 (defun tired--directory-entry-p (entry)
   "Return non-nil when ENTRY can hold children.
 A symbolic link counts when it resolves to a directory.  The row
@@ -2056,10 +2090,14 @@ children of its directory, when the user expands it.
 LIMIT is a row count that a caller can hold, or nil.  A walk that
 passes LIMIT throws `tired--row-overflow' with nil, so a caller
 measures a listing that fills the window without building the rest
-of it.  The caller discards the rows that unwound."
+of it.  The caller discards the rows that unwound.
+The last rows come from `tired-extra-row-functions', and the
+children of an extra row that a command inserted follow that row,
+so it expands like any other directory row.  An extra row walks the
+branch of its own insert, so two extra rows that name one directory
+show that directory below both of them."
   (let* ((rows nil)
          (count 0)
-         (seen (make-hash-table :test #'equal))
          (root tired--directory)
          ;; A listing that the user opened through a symbolic link has a
          ;; root whose true name differs, and the resolved key of a
@@ -2071,10 +2109,13 @@ of it.  The caller discards the rows that unwound."
            (push row rows)
            (when (and limit (> (setq count (1+ count)) limit))
              (throw 'tired--row-overflow nil)))
-         (walk (directory depth &optional linked)
+         (walk (directory depth seen &optional linked)
            ;; A directory that no symbolic link reached has one name in
            ;; the tree, so it needs no resolution: a `file-truename'
            ;; call costs one file round trip per level of the path.
+           ;; SEEN holds the directories that this branch printed, and
+           ;; an extra row starts a branch of its own, so one directory
+           ;; can show below two extra rows.
            (let ((key (cond (linked (file-truename directory))
                             ((equal root-key root) directory)
                             (t (concat root-key
@@ -2113,13 +2154,29 @@ of it.  The caller discards the rows that unwound."
                               (tired--directory-entry-p display)
                               (tired--inserted-p
                                (tired-entry-path display)))
-                     (walk (tired-entry-path display) (1+ depth)
+                     (walk (tired-entry-path display) (1+ depth) seen
                            (or linked
                                (eq (tired-entry-type display) 'symlink))))))))))
-      (walk root 0)
+      (walk root 0 (make-hash-table :test #'equal))
       (dolist (function tired-extra-row-functions)
         (dolist (row (funcall function root))
-          (emit row))))
+          (emit row)
+          ;; An extra row stands outside the tree, but a command still
+          ;; inserts its children into `tired--inserted', so the walk
+          ;; must print them below that row.  Its path may lie outside
+          ;; the root, so the root-relative key rule cannot name it:
+          ;; the walk resolves the path, as it does behind a symbolic
+          ;; link.  A path can name more than one row, so each of them
+          ;; walks a branch of its own, and the children show below
+          ;; both.
+          (let ((entry (car row)))
+            (when (and (tired-entry-p entry)
+                       (tired--directory-entry-p entry)
+                       (tired--inserted-for-p
+                        (tired-entry-path entry)
+                        (tired-entry-name entry)))
+              (walk (tired-entry-path entry) (1+ (cdr row))
+                    (make-hash-table :test #'equal) t))))))
     (nreverse rows)))
 
 (defun tired--rows-between (start end)
@@ -4248,39 +4305,98 @@ first line when PATH is non-nil but not listed."
         (goto-char (point-min)))
       found)))
 
-(defun tired--goto-row (row)
+(defun tired--row-shown-name (row)
+  "Return the name that ROW prints, or nil for a section row."
+  (declare (pure t) (side-effect-free t))
+  (and (tired-entry-p row) (tired-entry-name row)))
+
+(defun tired--rows-repeat-p ()
+  "Return non-nil when two printed rows can show one file.
+Only an extra row prints a directory that another row reached, and it
+needs a registered row function and one insert to do so."
+  (declare (side-effect-free t))
+  (and tired-extra-row-functions
+       (hash-table-p tired--inserted)
+       (> (hash-table-count tired--inserted) 0)))
+
+(defun tired--row-rank (position)
+  "Return the number of listed rows above POSITION that show its row.
+Two extra rows can name one directory, and each of them prints the
+children below itself, so a name and a path alone name no printed
+row.  The nth row of a pair keeps its rank across a redraw, where a
+line number does not: a subtree that collapses above it moves the
+lines.  A listing that prints no file twice costs one table test."
+  (let ((row (and (tired--rows-repeat-p) (tired--row-at position))))
+    (if (null row)
+        0
+      (let ((key (tired--row-key row))
+            (name (tired--row-shown-name row))
+            (rank 0)
+            (limit (save-excursion (goto-char position)
+                                   (line-beginning-position))))
+        (save-excursion
+          (goto-char (point-min))
+          (while (< (point) limit)
+            (let ((here (tired--row-at-point)))
+              (when (and here
+                         (equal (tired--row-key here) key)
+                         (equal (tired--row-shown-name here) name))
+                (setq rank (1+ rank))))
+            (forward-line 1)))
+        rank))))
+
+(defun tired--goto-row (row &optional rank)
   "Move point to the line that shows ROW.
 Return non-nil when the listing still shows ROW.  A section matches
 on its path and its line, so two sections of one file stay apart.
-Leave point at the first line when ROW is non-nil but not listed."
+RANK picks one of several rows that show one file, as two extra rows
+that name one directory do: 0 is the first of them.  A row that
+keeps the path under another name serves as the fallback.  Leave
+point at the first line when ROW is non-nil but not listed."
   (when row
     (let ((key (tired--row-key row))
+          (name (tired--row-shown-name row))
+          (wanted (or rank 0))
+          (index 0)
+          (other nil)
           (found nil))
       (goto-char (point-min))
       (while (and (not found) (not (eobp)))
-        (if (equal (tired--row-key (tired--row-at-point)) key)
-            (setq found t)
-          (forward-line 1)))
-      (unless found
-        (goto-char (point-min)))
-      found)))
+        (let ((here (tired--row-at-point)))
+          (cond
+           ((not (equal (tired--row-key here) key))
+            (forward-line 1))
+           ((equal (tired--row-shown-name here) name)
+            (if (= index wanted)
+                (setq found t)
+              (setq index (1+ index)
+                    other (point))
+              (forward-line 1)))
+           (t
+            (unless other (setq other (point)))
+            (forward-line 1)))))
+      (cond (found t)
+            (other (goto-char other) t)
+            (t (goto-char (point-min)) nil)))))
 
-(defun tired--goto-entry (row)
-  "Move point to the line showing ROW, when it is still listed."
+(defun tired--goto-entry (row &optional rank)
+  "Move point to the line showing ROW, when it is still listed.
+RANK picks one of several rows that show ROW."
   (when (or (tired-entry-p row) (tired-section-p row))
-    (tired--goto-row row)))
+    (tired--goto-row row rank)))
 
-(defun tired--restore-mark (row below)
+(defun tired--restore-mark (row below &optional rank)
   "Put the mark back on the line of ROW, when the listing shows it.
 Keep the region active, or inactive, as it was before the redraw.
 BELOW says that the mark stood on the empty line below the last row,
 which holds no row for the print to remember, so the mark returns to
-that line instead of staying where the erase left it."
+that line instead of staying where the erase left it.  RANK picks one
+of several rows that show ROW."
   (when (marker-position (mark-marker))
     (save-excursion
       (cond
        (row
-        (when (tired--goto-row row)
+        (when (tired--goto-row row rank)
           (set-marker (mark-marker) (point) (current-buffer))))
        (below
         (set-marker (mark-marker) (point-max) (current-buffer)))))))
@@ -4444,38 +4560,45 @@ restore, so they never describe two different points."
       (window-point window)
     (point)))
 
-(defun tired--row-position (row)
+(defun tired--row-position (row &optional rank)
   "Return the buffer position of the line that shows ROW.
-Return nil when the listing no longer shows ROW."
+RANK picks one of several rows that show ROW, as two extra rows that
+name one directory do.  Return nil when the listing no longer shows
+ROW."
   (save-excursion
-    (when (tired--goto-row row)
+    (when (tired--goto-row row rank)
       (point))))
 
-(defun tired--row-name-position (row offset)
+(defun tired--row-name-position (row offset &optional rank)
   "Return the position in the name of ROW that lies OFFSET characters in.
-Return nil when the listing no longer shows ROW.  A point past the
-end of the line stops there, so a name that a reprint shortened
-still holds point on its row."
+RANK picks one of several rows that show ROW.  Return nil when the
+listing no longer shows ROW.  A point past the end of the line stops
+there, so a name that a reprint shortened still holds point on its
+row."
   (save-excursion
-    (when (tired--goto-row row)
+    (when (tired--goto-row row rank)
       (tired--goto-name-offset offset)
       (point))))
 
 (defun tired--window-views ()
   "Return one view per window that shows the listing.
-A view is a list of the window, the row at its point, the distance
-from the name start of that row to its point, the row at its display
-start and the flag that says that its point stood below the last
-row.  Either row is nil when its line holds no row, and the flag
-names the one such line that a listing carries."
+A view is a list of the window, the row at its point, the rank of
+that row among the rows that show one file, the distance from the
+name start of that row to its point, the row at its display start,
+the rank of that row and the flag that says that its point stood
+below the last row.  Either row is nil when its line holds no row,
+and the flag names the one such line that a listing carries."
   (let (views)
     (dolist (window (get-buffer-window-list nil t))
       (let* ((position (window-point window))
-             (point-row (tired--row-at position)))
+             (point-row (tired--row-at position))
+             (start (window-start window)))
         (push (list window
                     point-row
+                    (tired--row-rank position)
                     (tired--name-offset position)
-                    (tired--row-at (window-start window))
+                    (tired--row-at start)
+                    (tired--row-rank start)
                     (and (null point-row)
                          (tired--below-last-row-p position)))
               views)))
@@ -4496,15 +4619,20 @@ on a row that the user did not choose."
   (dolist (view views)
     (let ((window (car view))
           (point-row (nth 1 view))
-          (point-offset (nth 2 view))
-          (start-row (nth 3 view))
-          (point-below (nth 4 view)))
+          (point-rank (nth 2 view))
+          (point-offset (nth 3 view))
+          (start-row (nth 4 view))
+          (start-rank (nth 5 view))
+          (point-below (nth 6 view)))
       (when (and (window-live-p window)
                  (eq (window-buffer window) (current-buffer)))
         (let ((point-position (and point-row
                                    (tired--row-name-position point-row
-                                                             point-offset)))
-              (start-position (and start-row (tired--row-position start-row))))
+                                                             point-offset
+                                                             point-rank)))
+              (start-position (and start-row
+                                   (tired--row-position start-row
+                                                        start-rank))))
           (when point-below
             (setq point-position (point-max)))
           (when point-position
@@ -4539,12 +4667,14 @@ directory rows and the idle queue fills the size cells."
                   (window-width window)))
          (point-at (tired--point-position window))
          (point-entry (tired--row-at point-at))
+         (point-rank (tired--row-rank point-at))
          (point-line (line-number-at-pos point-at))
          (point-offset (tired--name-offset point-at))
          (point-below (and (null point-entry)
                            (tired--below-last-row-p point-at)))
          (mark-at (mark t))
          (mark-entry (tired--row-at mark-at))
+         (mark-rank (and mark-at (tired--row-rank mark-at)))
          (mark-below (and mark-at (null mark-entry)
                           (tired--below-last-row-p mark-at)))
          (views (tired--window-views)))
@@ -4570,7 +4700,7 @@ directory rows and the idle queue fills the size cells."
         (funcall tired--elements-queue-function))
       (tired--size-queue))
     (cond
-     ((tired--goto-entry point-entry)
+     ((tired--goto-entry point-entry point-rank)
       (tired--goto-name-offset point-offset))
      (point-entry
       ;; The printed row is gone, and the print left point on the first
@@ -4592,7 +4722,7 @@ directory rows and the idle queue fills the size cells."
       ;; line itself goes back.
       (tired--goto-line point-line)))
     (tired--restore-window-views views)
-    (tired--restore-mark mark-entry mark-below)
+    (tired--restore-mark mark-entry mark-below mark-rank)
     (tired--apply-selection-overlays)
     (tired--apply-flag-overlays)
     (tired--sync-watches)
@@ -4625,6 +4755,23 @@ pinned window asked for."
 
 (add-hook 'window-size-change-functions #'tired--window-size-changed)
 
+(defun tired--forget-inserted-row (entry)
+  "Take the children of ENTRY out from below that row.
+A twin row that names the same directory keeps its own children, so
+the directory stays inserted until the last row lets go of it."
+  (let* ((path (tired-entry-path entry))
+         (key (tired--path-key path))
+         (name (tired-entry-name entry))
+         (names (and (hash-table-p tired--inserted-rows)
+                     (gethash key tired--inserted-rows))))
+    (when (member name names)
+      (let ((left (delete name (copy-sequence names))))
+        (if left
+            (puthash key left tired--inserted-rows)
+          (remhash key tired--inserted-rows))))
+    (unless (tired--inserted-name-p path)
+      (tired--forget-inserted path))))
+
 (defun tired--forget-inserted (directory)
   "Remove DIRECTORY and its inserted descendants from the listing.
 Drop the chain results below them as well, so a stale chain adds no
@@ -4640,7 +4787,9 @@ watch."
              tired--inserted)
     (dolist (other doomed)
       (remhash other tired--inserted)
-      (remhash other tired--tables))
+      (remhash other tired--tables)
+      (when (hash-table-p tired--inserted-rows)
+        (remhash other tired--inserted-rows)))
     (tired--forget-chains base)))
 
 (defun tired--forget-chains (directory)
@@ -4967,15 +5116,23 @@ next command.  Point stays at the start of the name that it acted on."
         (message "%d of %d rows skipped" failures (+ done failures))))
       done)))
 
-(defun tired--insert-directory (directory)
+(defun tired--insert-directory (directory &optional entry)
   "Insert the children of DIRECTORY into the listing.
 Read the children and leave the redraw to the caller.  Signal a user
-error when DIRECTORY is not a directory of the disk."
+error when DIRECTORY is not a directory of the disk.  ENTRY, when
+non-nil, is the row that names DIRECTORY, and it lets the walk print
+the children below that row alone when another row names the same
+directory."
   (unless (file-directory-p directory)
     (user-error "Not a directory: %s" directory))
   (let ((key (tired--path-key directory)))
     (puthash key t tired--inserted)
-    (puthash key (tired--read-entries key) tired--tables)))
+    (puthash key (tired--read-entries key) tired--tables)
+    (when (and entry (hash-table-p tired--inserted-rows))
+      (let ((name (tired-entry-name entry))
+            (names (gethash key tired--inserted-rows)))
+        (unless (member name names)
+          (puthash key (cons name names) tired--inserted-rows))))))
 
 ;;; Whole-tree expansion
 
@@ -5261,7 +5418,7 @@ an already inserted directory changes nothing."
         (tired--redraw-at-name))
     (tired--apply-to-rows
      (lambda (entry)
-       (tired--insert-directory (tired-entry-path entry))))))
+       (tired--insert-directory (tired-entry-path entry) entry)))))
 
 (defun tired-remove-subdir ()
   "Remove the inserted children of every target directory."
@@ -5317,9 +5474,9 @@ to the caller."
     (cond
      ((tired--directory-entry-p entry)
       (let ((directory (tired--path-key path)))
-        (if (tired--inserted-p directory)
-            (tired--forget-inserted directory)
-          (tired--insert-directory path))))
+        (if (tired--inserted-for-p directory (tired-entry-name entry))
+            (tired--forget-inserted-row entry)
+          (tired--insert-directory path entry))))
      ((tired-file-handler path)
       (if (tired--expanded-p path)
           (tired--collapse-path path)
@@ -6234,6 +6391,7 @@ The directory contents come from `directory-files' and
   (setq-local tired--hide-dotfiles tired-hide-dotfiles)
   (setq-local tired--tables (make-hash-table :test #'equal))
   (setq-local tired--inserted (make-hash-table :test #'equal))
+  (setq-local tired--inserted-rows (make-hash-table :test #'equal))
   (setq-local tired--watches nil)
   (setq-local tired--revert-timer nil)
   (setq-local tired--size-timer nil)

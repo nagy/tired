@@ -1669,6 +1669,19 @@ produce, so a package that no build reached names a path that does not
 exist yet.  Only the current system appears, as =nixos-system= names
 it.
 
+=TAB= on a package row inserts the store directory that the path
+names, as it does for any symbolic link to a directory, and a second
+=TAB= removes it again.  A path that no build reached has no
+directory, so the key reports that the row holds no subtree.
+Two package rows can name one store path, as =packages.default= and
+=packages.tired= do, and =TAB= expands each of them on its own, so
+both rows can show that store path at once.  An expansion belongs to
+the directory and not to the row, so =TAB= on =share/emacs= below
+either row opens that directory below both, and point stays on the row
+that the key acted on.
+=docs/adr/0047-print-one-directory-below-every-extra-row.md= holds the
+reason that the directory and not the printed row owns an expansion.
+
 nixos.el is optional, and the module loads without it.  Without it the
 group stays empty.  Set =tired-nixos-flake-packages= back to nil and
 refresh the listing to drop the group.

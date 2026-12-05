@@ -4983,6 +4983,121 @@ again under the stub."
     (should (equal (tired-entry-name (tired--row-at-point)) "alpha.txt"))
     (should (= 3 (tired--name-offset)))))
 
+(ert-deftest tired-extra-row-prints-the-children-of-an-outside-directory ()
+  "An extra row may name a directory outside the root.
+The walk keys a directory by its place below the root, and that rule
+cannot name a path outside it: the answer holds an out-of-range
+substring when the root was opened through a symbolic link."
+  (tired-test--with-fixture
+    (let* ((outside (file-name-as-directory
+                     (make-temp-file "tired-outside-" t)))
+           (link (expand-file-name "rootlink" root))
+           (tired-extra-row-functions
+            (list (lambda (_root)
+                    (list (cons (tired--entry-create
+                                 :name "outside"
+                                 :path outside
+                                 :type 'directory
+                                 :dirp t
+                                 :mode "drwxr-xr-x")
+                                0))))))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "deep.txt" outside)
+              (insert "x"))
+            (make-symbolic-link root link)
+            (tired link)
+            (tired-test--goto "outside")
+            (tired-toggle-subdir)
+            (should (tired--inserted-p outside))
+            (let ((last (car (last (tired--visible-rows)))))
+              (should (equal (tired-entry-name (car last)) "deep.txt"))
+              (should (= 1 (cdr last)))))
+        (ignore-errors (delete-directory outside t))))))
+
+(ert-deftest tired-extra-rows-each-expand-one-directory ()
+  "Two extra rows may name one directory.
+Each of them shows the children of its own row, and a key inside one
+of them reaches the directory that both of them show.  Point and the
+mark stay on the row that a redraw started from, which a path alone
+cannot name."
+  (tired-test--with-fixture
+    (let* ((outside (directory-file-name
+                     (file-name-as-directory
+                      (make-temp-file "tired-outside-" t))))
+           (names (lambda ()
+                    (seq-filter
+                     (lambda (name) (not (equal name "bin")))
+                     (mapcar #'tired-entry-name (tired--visible-entries)))))
+           (tired-extra-row-functions
+            (list (lambda (_root)
+                    (mapcar (lambda (name)
+                              (cons (tired--entry-create
+                                     :name name
+                                     :path outside
+                                     :type 'symlink
+                                     :link outside
+                                     :mode "lrwxrwxrwx")
+                                    0))
+                            '("default" "tired"))))))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "bin" outside)
+              (insert "x"))
+            (make-directory (expand-file-name "share/emacs/native-lisp"
+                                              outside)
+                            t)
+            (make-directory (expand-file-name "share/emacs/site-lisp"
+                                              outside)
+                            t)
+            (tired root)
+            (tired-test--goto "tired")
+            (tired-toggle-subdir)
+            (should (tired--inserted-p outside))
+            (should (equal (tired-entry-name (tired--row-at-point))
+                           "tired"))
+            (should (equal (last (funcall names) 3)
+                           '("default" "tired" "share/emacs")))
+            ;; The twin row inserts its own copy of the children, and
+            ;; lets go of it alone.
+            (tired-test--goto "default")
+            (tired-toggle-subdir)
+            (should (equal (tired-entry-name (tired--row-at-point))
+                           "default"))
+            (should (equal (last (funcall names) 4)
+                           '("default" "share/emacs"
+                             "tired" "share/emacs")))
+            ;; A key inside the second copy expands the directory that
+            ;; both copies show, and the redraw keeps point and the mark
+            ;; on the second copy.
+            (tired-test--goto "share/emacs" 2)
+            (should (= 2 (tired-test--row-occurrence (point))))
+            (set-mark (point))
+            (tired-toggle-subdir)
+            (should (equal (last (funcall names) 8)
+                           '("default" "share/emacs" "native-lisp" "site-lisp"
+                             "tired" "share/emacs" "native-lisp" "site-lisp")))
+            (should (= 2 (tired-test--row-occurrence (point))))
+            (should (= 2 (tired-test--row-occurrence (mark t))))
+            (tired-toggle-subdir)
+            (should (tired--inserted-p outside))
+            (should (equal (last (funcall names) 4)
+                           '("default" "share/emacs"
+                             "tired" "share/emacs")))
+            (should (= 2 (tired-test--row-occurrence (point))))
+            ;; Each row lets go of the directory alone.
+            (tired-test--goto "tired")
+            (tired-toggle-subdir)
+            (should (tired--inserted-p outside))
+            (should (equal (last (funcall names) 3)
+                           '("default" "share/emacs" "tired")))
+            (tired-test--goto "default")
+            (tired-toggle-subdir)
+            (should-not (tired--inserted-p outside))
+            (should (equal (last (funcall names) 2)
+                           '("default" "tired"))))
+        (ignore-errors (delete-directory outside t))))))
+
 (ert-deftest tired-next-line-keeps-the-name-offset-of-a-deep-row ()
   "The offset counts from the name, not from the line start."
   (tired-test--with-fixture

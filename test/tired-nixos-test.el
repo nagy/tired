@@ -309,6 +309,103 @@ CALLS, when non-nil, is a cons whose car counts the calls."
             (should (= line (line-number-at-pos)))
             (should-not (tired--row-at-point))))))))
 
+(ert-deftest tired-nixos-package-row-expands-its-store-directory ()
+  "A package row expands the store path that it names.
+The row stands outside the entry tree, so `tired--display-rows' must
+walk the children of the inserted path below the row itself."
+  (tired-test--with-fixture
+    (let* ((store (file-name-as-directory (make-temp-file "tired-store-" t)))
+           (table (tired-test--nixos-table "hello" store))
+           (tired-nixos-flake-packages t))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "bin" store) (insert "x"))
+            (tired-test--nixos-write-flake root)
+            (cl-letf (((symbol-function 'nixos-flake-package-paths)
+                       (tired-test--nixos-stub (cons table ""))))
+              (with-current-buffer (tired-noselect root)
+                (tired-test--flush-sizes)
+                (tired--redraw)
+                (tired-test--goto "hello")
+                (tired-toggle-subdir)
+                (should (tired--inserted-p store))
+                (let ((last (car (last (tired--visible-rows)))))
+                  (should (equal (tired-entry-name (car last)) "bin"))
+                  (should (= 1 (cdr last)))))))
+        (ignore-errors (delete-directory store t))))))
+
+(ert-deftest tired-nixos-package-row-collapses-its-store-directory ()
+  "A second toggle removes the children below the package row."
+  (tired-test--with-fixture
+    (let* ((store (file-name-as-directory (make-temp-file "tired-store-" t)))
+           (table (tired-test--nixos-table "hello" store))
+           (tired-nixos-flake-packages t))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "bin" store) (insert "x"))
+            (tired-test--nixos-write-flake root)
+            (cl-letf (((symbol-function 'nixos-flake-package-paths)
+                       (tired-test--nixos-stub (cons table ""))))
+              (with-current-buffer (tired-noselect root)
+                (tired-test--flush-sizes)
+                (tired--redraw)
+                (tired-test--goto "hello")
+                (tired-toggle-subdir)
+                (should (member "bin" (tired-test--nixos-names)))
+                (tired-test--goto "hello")
+                (tired-toggle-subdir)
+                (should-not (tired--inserted-p store))
+                (should-not (member "bin" (tired-test--nixos-names))))))
+        (ignore-errors (delete-directory store t))))))
+
+(ert-deftest tired-nixos-package-rows-name-one-store-path ()
+  "Two package attributes may name one store path.
+`TAB' expands the row at point, the twin row shows the children on
+its own, and a key below one of them expands the store directory
+under both while point stays where it was."
+  (tired-test--with-fixture
+    (let* ((store (directory-file-name (make-temp-file "tired-store-" t)))
+           (names (lambda ()
+                    (seq-filter (lambda (name) (not (equal name "bin")))
+                                (tired-test--nixos-names))))
+           (table (tired-test--nixos-table "default" store "tired" store))
+           (tired-nixos-flake-packages t))
+      (unwind-protect
+          (progn
+            (with-temp-file (expand-file-name "bin" store) (insert "x"))
+            (make-directory (expand-file-name "share/emacs/native-lisp" store)
+                            t)
+            (make-directory (expand-file-name "share/emacs/site-lisp" store)
+                            t)
+            (tired-test--nixos-write-flake root)
+            (cl-letf (((symbol-function 'nixos-flake-package-paths)
+                       (tired-test--nixos-stub (cons table ""))))
+              (with-current-buffer (tired-noselect root)
+                (tired-test--flush-sizes)
+                (tired--redraw)
+                (tired-test--goto "tired")
+                (tired-toggle-subdir)
+                (should (tired--inserted-p store))
+                (should (equal (tired-entry-name (tired--row-at-point))
+                               "tired"))
+                (should (equal (last (funcall names) 2)
+                               '("tired" "share/emacs")))
+                (tired-test--goto "default")
+                (tired-toggle-subdir)
+                (should (equal (last (funcall names) 4)
+                               '("default" "share/emacs"
+                                 "tired" "share/emacs")))
+                ;; The key on the second copy reaches the store path
+                ;; that both rows show, and point stays on that copy.
+                (tired-test--goto "share/emacs" 2)
+                (tired-toggle-subdir)
+                (should (equal (last (funcall names) 8)
+                               '("default" "share/emacs" "native-lisp"
+                                 "site-lisp" "tired" "share/emacs"
+                                 "native-lisp" "site-lisp")))
+                (should (= 2 (tired-test--row-occurrence (point)))))))
+        (ignore-errors (delete-directory store t))))))
+
 (provide 'tired-nixos-test)
 
 ;;; tired-nixos-test.el ends here

@@ -127,7 +127,20 @@ when it runs.
   `tired--narrowed` itself, and a row it wants to read like a
   symbolic link builds a `tired-entry` with the link type, the store
   path in both `path` and `link`, and no time: an empty time prints an
-  empty Modified cell.
+  empty Modified cell.  Such a row stands outside the tree, so the
+  sort, the filter, the narrow snapshot and the whole-tree fill leave
+  it alone, but a command still inserts its children: the walk in
+  `tired--display-rows` prints the children of an extra row that is an
+  inserted directory, which is how `TAB` on a package row reaches the
+  store path.  Two extra rows can name one directory, as two flake
+  package attributes share a store path, so the insert records the
+  row in `tired--inserted-rows', and every row that a command
+  inserted walks a branch of its own, so the children show below both.
+  The insert belongs to the directory: a key below one copy expands or
+  collapses that directory below every copy.  Point, the mark and the
+  window views come back to their own row through
+  `tired--row-rank', because a path names two printed rows there.
+  See `docs/adr/0047'.
 
 - A rule in `tired-persistent-files` states that a file never
   changes, so `tired--persistent-file-cache` holds its size for the

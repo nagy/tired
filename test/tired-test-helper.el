@@ -259,18 +259,40 @@ property."
       (error "No header key map on %s" label))
     (call-interactively (lookup-key map [header-line mouse-1]))))
 
-(defun tired-test--goto (name)
-  "Move point to the line whose entry is NAME."
+(defun tired-test--goto (name &optional occurrence)
+  "Move point to the line whose entry is NAME.
+OCCURRENCE picks one of several rows that show NAME, as two extra
+rows that name one directory do: 1 is the first row, the default."
   (goto-char (point-min))
-  (let ((found nil))
+  (let ((left (or occurrence 1))
+        (found nil))
     (while (and (not found) (not (eobp)))
       (let ((entry (tired--row-at-point)))
         (if (and (tired-entry-p entry)
-                 (equal (tired-entry-name entry) name))
+                 (equal (tired-entry-name entry) name)
+                 (zerop (setq left (1- left))))
             (setq found t)
           (forward-line 1))))
     (unless found
       (error "Entry not listed: %s" name))))
+
+(defun tired-test--row-occurrence (position)
+  "Return which printed row of its name POSITION stands on.
+Two extra rows that name one directory print one name on two rows, so
+the first of them answers 1 and the second answers 2."
+  (save-excursion
+    (goto-char position)
+    (let ((name (tired-entry-name (tired--row-at-point)))
+          (limit (line-beginning-position))
+          (count 0))
+      (goto-char (point-min))
+      (while (< (point) limit)
+        (let ((entry (tired--row-at-point)))
+          (when (and (tired-entry-p entry)
+                     (equal (tired-entry-name entry) name))
+            (setq count (1+ count))))
+        (forward-line 1))
+      (1+ count))))
 
 (defun tired-test--line-start (name)
   "Return the start of the line whose entry is NAME."
