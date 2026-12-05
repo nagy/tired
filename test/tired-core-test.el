@@ -4397,6 +4397,43 @@ The header line reports no filter, so the state reads in one place."
     (should (= 52 (tired--selection-size)))
     (should (string-match-p "3 selected, 52" (tired--mode-line)))))
 
+(ert-deftest tired-selection-size-reads-no-row ()
+  "The mode line sums a selection without walking the displayed rows.
+A walk per selection change costs more than a whole print of a large
+listing, and the parent tables already hold every selected entry."
+  (tired-test--with-fixture
+    (tired root)
+    (tired--set-selection (list (expand-file-name "alpha.txt" root)))
+    (let ((walks 0))
+      (cl-letf (((symbol-function 'tired--display-rows)
+                 (lambda (&rest _)
+                   (setq walks (1+ walks))
+                   nil)))
+        (should (string-match-p "1 selected, 3" (tired--mode-line))))
+      (should (= 0 walks)))))
+
+(ert-deftest tired-selection-size-reads-the-rows-for-a-chain-leaf ()
+  "A selected chain leaf keeps its size, though no parent table holds it."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "chain/only" root) t)
+    (with-temp-file (expand-file-name "chain/only/leaf.txt" root)
+      (insert "abcd"))
+    (tired root)
+    (tired-test--goto "chain/only/leaf.txt")
+    (tired-select-toggle)
+    (should (= 4 (tired--selection-size)))))
+
+(ert-deftest tired-selection-size-counts-a-hidden-selected-row ()
+  "A selected row that a hidden rule hides still adds its bytes.
+The selection keeps the path, so the number of selected rows and the
+bytes they add agree."
+  (tired-test--with-fixture
+    (let ((tired-hidden-regexps '("\\.hidden\\'")))
+      (tired root)
+      (tired--set-selection (list (expand-file-name ".hidden" root)))
+      (should (= 1 (tired--selection-size)))
+      (should (string-match-p "1 selected, 1" (tired--mode-line))))))
+
 (ert-deftest tired-narrow-shows-selection-and-widens ()
   "Narrowing hides unselected entries and widening restores them."
   (tired-test--with-fixture

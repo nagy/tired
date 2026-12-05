@@ -3845,8 +3845,12 @@ directory adds nothing."
       (setq total (+ total (tired--entry-size entry))))))
 
 (defun tired--selection-size ()
-  "Return the total size of the selected entries in bytes."
-  (tired--entries-size (tired--selected-entries)))
+  "Return the total size of the selected entries in bytes.
+Read the parent tables instead of the displayed rows, so the mode
+line of a selection costs one lookup per selected path and not a
+walk of the whole listing."
+  (tired--entries-size
+   (mapcar #'cdr (tired--entries-for-paths tired--selection t))))
 
 (defun tired--selection-targets ()
   "Return the entries a command acts on.
@@ -3944,6 +3948,35 @@ a region over the headings of a file reaches that file alone."
          (entry (and table (gethash (file-name-nondirectory path) table))))
     (and entry (equal (tired-entry-path entry) path) entry)))
 
+(defun tired--entries-for-paths (paths &optional all-rows)
+  "Return (PATH . ENTRY) conses for PATHS, in the order of PATHS.
+A path that no row shows leaves the answer alone.  Read the table of
+the parent directory first, because it holds every entry of that
+directory whatever a filter or a narrow snapshot shows, so an
+ordinary path costs one lookup.  A collapsed chain leaf has no
+parent table, so one read of the displayed rows then answers every
+such path of the list.  ALL-ROWS keeps the rows that
+`tired-hidden-regexps', `tired-hide-dotfiles', the filter or the
+narrow snapshot hides, because a hidden row keeps its place in the
+listing model."
+  (let ((entries (make-hash-table :test #'equal))
+        (missing nil))
+    (dolist (path paths)
+      (let ((entry (tired--parent-entry-for-path path)))
+        (if entry
+            (puthash path entry entries)
+          (push path missing))))
+    (when missing
+      (let ((table (tired--display-entry-table all-rows)))
+        (dolist (path missing)
+          (when-let* ((entry (gethash path table)))
+            (puthash path entry entries)))))
+    (delq nil
+          (mapcar (lambda (path)
+                    (when-let* ((entry (gethash path entries)))
+                      (cons path entry)))
+                  paths))))
+
 (defun tired--entry-for-path (path)
   "Return the listed entry for PATH, or nil.
 Read the table of the parent directory first, because it holds every
@@ -3974,18 +4007,7 @@ A path that its parent table holds stays, whatever a filter or a
 narrow snapshot shows.  A collapsed chain leaf has no parent table,
 so one read of the displayed rows answers every such path of the
 list.  A path that left the disk drops, because no row shows it."
-  (if (null selection)
-      nil
-    (let* ((kept (seq-filter #'tired--parent-entry-for-path selection))
-           (held (make-hash-table :test #'equal)))
-      (dolist (path kept)
-        (puthash path t held))
-      (if (= (length kept) (length selection))
-          kept
-        (let ((table (tired--display-entry-table t)))
-          (seq-filter (lambda (path)
-                        (or (gethash path held) (gethash path table)))
-                      selection))))))
+  (mapcar #'car (tired--entries-for-paths selection t)))
 
 (defun tired--apply-selection-overlays ()
   "Highlight every entry in the transient selection."
