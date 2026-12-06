@@ -3579,6 +3579,29 @@ stays in `tired-date'."
       (should (derived-mode-p 'tired-mode))
       (should (equal tired--directory root)))))
 
+(ert-deftest tired-bookmark-restores-the-filter ()
+  "A bookmark keeps the active filter and restores it on a jump."
+  (tired-test--with-fixture
+    (tired root)
+    (tired--apply-filter "beta")
+    (let ((record (tired-bookmark-make-record)))
+      (should (equal (bookmark-prop-get record 'tired-filter) "beta"))
+      (kill-buffer (current-buffer))
+      (tired-bookmark-jump record)
+      (should (equal tired--filter "beta"))
+      (should (equal (tired-test--names) '("beta.txt"))))))
+
+(ert-deftest tired-bookmark-without-a-filter-leaves-it-alone ()
+  "A record that names no filter keeps the filter of the buffer."
+  (tired-test--with-fixture
+    (tired root)
+    (tired--apply-filter "alpha")
+    (let ((record (tired-bookmark-make-record)))
+      (setq record (seq-remove (lambda (cell) (eq (car-safe cell) 'tired-filter))
+                               record))
+      (tired-bookmark-jump record)
+      (should (equal tired--filter "alpha")))))
+
 (ert-deftest tired-records-the-directory-in-recentf ()
   "Opening a listing records the directory while recentf holds."
   (skip-unless (require 'recentf nil t))

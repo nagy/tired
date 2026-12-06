@@ -94,7 +94,8 @@
 ;; stay out, because a section is not a file.
 ;;
 ;; The mode sets `bookmark-make-record-function', so `bookmark-set'
-;; records a Tired buffer and `bookmark-jump' restores it.
+;; records a Tired buffer and `bookmark-jump' restores it, filter and
+;; all.
 ;;
 ;; The selection is transient.  It lives only in the buffer, it is
 ;; pruned when entries disappear, and a command that acts on files

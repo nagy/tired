@@ -5695,14 +5695,26 @@ their own folds."
 ;;; Commands
 
 (defun tired-bookmark-make-record ()
-  "Return a bookmark record for the current Tired buffer."
+  "Return a bookmark record for the current Tired buffer.
+The record keeps the directory and the name filter, so a jump finds
+the listing as it stood.  A sort state, a fold and an inserted
+subdirectory stay out, because a bookmark names a place and not a
+whole view."
   (list (abbreviate-file-name tired--directory)
         (cons 'handler #'tired-bookmark-jump)
-        (cons 'directory tired--directory)))
+        (cons 'directory tired--directory)
+        (cons 'tired-filter tired--filter)))
 
 (defun tired-bookmark-jump (bookmark)
-  "Jump to the Tired buffer described by BOOKMARK."
-  (tired (bookmark-prop-get bookmark 'directory)))
+  "Jump to the Tired buffer described by BOOKMARK.
+Restore the name filter that the record carries.  A record without
+one, such as a bookmark that older Tired wrote, leaves the filter of
+the buffer alone."
+  (let ((buffer (tired (bookmark-prop-get bookmark 'directory))))
+    (when (assq 'tired-filter bookmark)
+      (with-current-buffer buffer
+        (tired--apply-filter (bookmark-prop-get bookmark 'tired-filter))))
+    buffer))
 
 (defun tired--toggle-selection (paths)
   "Toggle the membership of every path in PATHS in the selection.

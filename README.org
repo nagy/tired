@@ -236,7 +236,11 @@ optional: the command signals a user error while =magit-status= is
 unbound.
 
 =tired-mode= sets =bookmark-make-record-function=, so =M-x bookmark-set=
-records a directory buffer and =M-x bookmark-jump= restores it.
+records a directory buffer and =M-x bookmark-jump= restores it.  The
+record keeps the directory and the name filter, so a bookmark saved
+under a filter restores that filter.  A sort state, a fold and an
+inserted subdirectory stay out: a bookmark names a place and not a
+whole view.
 
 While =recentf-mode= holds, a Tired buffer also reaches the recent
 list.  The buffer visits a directory, so the directory counts as an
