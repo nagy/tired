@@ -3418,6 +3418,24 @@ stays in `tired-date'."
     (should-not (tired--goto-path (expand-file-name "absent/here" root)))
     (should (= (point) (point-min)))))
 
+(ert-deftest tired-jump-leaves-the-origin-point-alone ()
+  "A display action that picks no window keeps the calling buffer as it was."
+  (tired-test--with-fixture
+    (let ((buffer (find-file-noselect (expand-file-name "sub/inner.txt" root)))
+          (tired-display-buffer-action
+           '(display-buffer-no-window (allow-no-window . t))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (goto-char (point-max))
+            (let ((listing (tired-jump)))
+              (should (buffer-live-p listing))
+              (with-current-buffer listing
+                (should (equal (tired-entry-name (tired--row-at-point))
+                               "inner.txt"))))
+            (should (eq (current-buffer) buffer))
+            (should (= (point) (point-max))))
+        (kill-buffer buffer)))))
+
 (ert-deftest tired-jump-uses-default-directory ()
   "Jumping from a buffer without a file uses `default-directory'."
   (tired-test--with-fixture

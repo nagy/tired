@@ -311,7 +311,9 @@ into a collapsed chain row puts point on the chain component that
 names it.  Without a visited file, use `default-directory'.  When
 OTHER-WINDOW is non-nil, show the buffer in another window.  The row
 of the origin buffer goes to the middle of the window, so a jump
-lands on that row and not near an edge."
+lands on that row and not near an edge.  The command returns the
+listing buffer, and a display action that picks no window leaves the
+point of the calling buffer alone."
   (interactive "P")
   (let* ((here (tired--origin-path))
          (directory-p (file-directory-p here))
@@ -323,13 +325,17 @@ lands on that row and not near an edge."
          (anchor (cond ((derived-mode-p 'tired-mode)
                         (directory-file-name here))
                        (directory-p nil)
-                       (t (directory-file-name here)))))
-    (if other-window (tired-other-window directory) (tired directory))
-    (when (tired--goto-path anchor)
-      ;; A window that shows another buffer keeps its own point, so
-      ;; only the window of the listing recenters.
-      (when (eq (window-buffer) (current-buffer))
-        (recenter)))))
+                       (t (directory-file-name here))))
+         (buffer (if other-window
+                     (tired-other-window directory)
+                   (tired directory))))
+    (with-current-buffer buffer
+      (when (tired--goto-path anchor)
+        ;; A window that shows another buffer keeps its own point, so
+        ;; only the window of the listing recenters.
+        (when (eq (window-buffer) (current-buffer))
+          (recenter))))
+    buffer))
 
 ;;; Cache
 
