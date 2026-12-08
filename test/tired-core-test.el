@@ -3439,6 +3439,99 @@ stays in `tired-date'."
       (should (derived-mode-p 'tired-mode))
       (should (equal tired--directory project-root)))))
 
+(ert-deftest tired-project-expands-the-directories-of-the-origin-file ()
+  "The command expands the directories that hide the origin file."
+  (tired-test--with-fixture
+    (require 'project)
+    ;; A second file keeps `deep' from collapsing into a chain row, so
+    ;; the assertion reads the row of the file and no chain component.
+    (with-temp-file (expand-file-name "sub/deep/second.txt") (insert "s"))
+    (let ((buffer (find-file-noselect
+                   (expand-file-name "sub/deep/leaf.txt" root))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (cl-letf (((symbol-function 'project-current)
+                       (lambda (&rest _) (cons 'transient root))))
+              (tired-project))
+            (should (derived-mode-p 'tired-mode))
+            (should (equal tired--directory root))
+            (should (equal (tired-entry-name (tired--row-at-point))
+                           "leaf.txt"))
+            (should (tired--inserted-p (expand-file-name "sub" root)))
+            (should (tired--inserted-p (expand-file-name "sub/deep" root))))
+        (kill-buffer buffer)))))
+
+(ert-deftest tired-project-marks-the-origin-directory ()
+  "A Tired buffer anchors on the directory that it lists."
+  (tired-test--with-fixture
+    (require 'project)
+    (with-temp-file (expand-file-name "sub/deep/second.txt") (insert "s"))
+    (let ((deep (file-name-as-directory (expand-file-name "sub/deep" root))))
+      (tired deep)
+      (cl-letf (((symbol-function 'project-current)
+                 (lambda (&rest _) (cons 'transient root))))
+        (tired-project))
+      (should (equal tired--directory root))
+      (should (equal (tired-entry-name (tired--row-at-point)) "deep"))
+      (should (tired--inserted-p (expand-file-name "sub" root)))
+      (should (equal (tired--path-key (tired-path-at-point))
+                     (tired--path-key deep))))))
+
+(ert-deftest tired-project-leaves-the-top-for-a-path-outside-the-root ()
+  "A path that the project root does not hold takes no insert."
+  (tired-test--with-fixture
+    (require 'project)
+    (let ((buffer (find-file-noselect (expand-file-name "alpha.txt" root)))
+          (project-root (file-name-as-directory
+                         (expand-file-name "sub" root))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (cl-letf (((symbol-function 'project-current)
+                       (lambda (&rest _) (cons 'transient project-root))))
+              (tired-project))
+            (should (equal tired--directory project-root))
+            (should (= (point) (point-min))))
+        (kill-buffer buffer)))))
+
+(ert-deftest tired-project-skips-a-directory-that-left-the-disk ()
+  "A directory that the walk cannot read leaves the command no error."
+  (tired-test--with-fixture
+    (require 'project)
+    (with-temp-file (expand-file-name "sub/deep/second.txt") (insert "s"))
+    (let ((buffer (find-file-noselect
+                   (expand-file-name "sub/deep/leaf.txt" root))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (delete-directory (expand-file-name "sub" root) t)
+            (cl-letf (((symbol-function 'project-current)
+                       (lambda (&rest _) (cons 'transient root))))
+              (tired-project))
+            (should (equal tired--directory root))
+            (should-not (tired--inserted-p (expand-file-name "sub" root)))
+            (should (= (point) (point-min))))
+        (kill-buffer buffer)))))
+
+(ert-deftest tired-project-reveals-without-a-window ()
+  "A display action that picks no window still reveals in the listing."
+  (tired-test--with-fixture
+    (require 'project)
+    (with-temp-file (expand-file-name "sub/deep/second.txt") (insert "s"))
+    (let ((buffer (find-file-noselect
+                   (expand-file-name "sub/deep/leaf.txt" root)))
+          (tired-display-buffer-action
+           '(display-buffer-no-window (allow-no-window . t))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (cl-letf (((symbol-function 'project-current)
+                       (lambda (&rest _) (cons 'transient root))))
+              (let ((listing (tired-project)))
+                (should (buffer-live-p listing))
+                (with-current-buffer listing
+                  (should (equal (tired-entry-name (tired--row-at-point))
+                                 "leaf.txt")))))
+            (should (eq (current-buffer) buffer)))
+        (kill-buffer buffer)))))
+
 (ert-deftest tired-project-asks-for-a-project ()
   "A directory outside a project makes the command prompt."
   (tired-test--with-fixture

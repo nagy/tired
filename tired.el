@@ -80,7 +80,8 @@
 ;; Related commands:
 ;;
 ;;   M-x tired-jump     visit the directory of the current buffer
-;;   M-x tired-project  show the root of the current project
+;;   M-x tired-project  show the root of the current project, and the
+;;                      row of the current buffer in it
 ;;   M-x tired-magit-status  show Magit status for the row at point
 ;;
 ;; Export commands:
@@ -252,17 +253,37 @@ the split runs horizontally or vertically."
     (tired--expand-all-in-buffer buffer (selected-window))
     buffer))
 
+(defun tired--origin-path ()
+  "Return the path that the calling buffer shows.
+In a Tired buffer, the listed directory.  In a buffer that visits a
+file, that file.  Elsewhere, `default-directory'."
+  (expand-file-name
+   (cond ((derived-mode-p 'tired-mode) tired--directory)
+         ((buffer-file-name) (buffer-file-name))
+         (t default-directory))))
+
 (declare-function project-current "project" (&optional maybe-prompt directory))
 
 ;;;###autoload
 (defun tired-project ()
   "Show the root directory of the current project in a Tired buffer.
-The command mirrors `project-dired'.  It asks for a project when the
-current directory belongs to none, so `M-x tired-project' still opens
-a listing outside a project.  The buffer goes through
-`tired-display-buffer-action', as `tired' does."
+The command mirrors `project-dired'.  Point goes to the row of the
+calling buffer, the way `tired-jump' moves it, and the directories
+that hide that row expand, so the row shows.  A row that the listing
+keeps out, because a hidden rule, the filter or a directory that left
+the disk drops it, leaves point on the first line.  It asks for a
+project when the current directory belongs to none, so
+`M-x tired-project' still opens a listing outside a project.  The
+buffer goes through `tired-display-buffer-action', as `tired' does,
+and the command returns that buffer."
   (interactive)
-  (tired (project-root (project-current t))))
+  (let ((here (tired--origin-path))
+        (buffer (tired (project-root (project-current t)))))
+    (with-current-buffer buffer
+      (when (tired--reveal-path here)
+        (when (eq (window-buffer) (current-buffer))
+          (recenter))))
+    buffer))
 
 (declare-function magit-status "magit-status" (&optional directory))
 
@@ -292,10 +313,7 @@ OTHER-WINDOW is non-nil, show the buffer in another window.  The row
 of the origin buffer goes to the middle of the window, so a jump
 lands on that row and not near an edge."
   (interactive "P")
-  (let* ((here (expand-file-name
-                (cond ((derived-mode-p 'tired-mode) tired--directory)
-                      ((buffer-file-name) (buffer-file-name))
-                      (t default-directory))))
+  (let* ((here (tired--origin-path))
          (directory-p (file-directory-p here))
          (directory (if (and directory-p (derived-mode-p 'tired-mode))
                         (file-name-directory (directory-file-name here))

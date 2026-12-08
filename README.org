@@ -220,7 +220,12 @@ The mode map remaps =dired-jump=, so =C-x C-j= reaches =tired-jump=
 in a Tired buffer and =dired-jump= elsewhere.
 
 =M-x tired-project= opens the root of the current project, the way
-=M-x project-dired= opens it in Dired.  When the current directory
+=M-x project-dired= opens it in Dired.  Point goes to the row of the
+buffer that you came from, the same way =M-x tired-jump= moves it, and
+the directories between the project root and that row expand, so the
+row shows.  A directory that the single-entry collapse folds into a
+chain row stays folded, and point lands on the chain component that
+names the path, as a jump lands on it.  When the current directory
 belongs to no project, the command asks for one, so it opens a listing
 either way.
 

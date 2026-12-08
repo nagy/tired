@@ -4479,6 +4479,44 @@ first line when PATH is non-nil but not listed."
         (goto-char (point-min)))
       found)))
 
+(defun tired--reveal-path (path)
+  "Move point to the line showing PATH, expanding the directories it needs.
+Return non-nil when the listing shows PATH.  When
+`tired--goto-path' finds no row, insert the children of every
+directory between the listed directory and PATH that the listing
+still keeps collapsed, reprint the listing once and try again.  A
+directory that left the disk or that the read cannot open stays
+collapsed, so it never signals.  A path outside the listed directory
+takes no insert, and a path that the hidden rules or the filter
+keeps out still holds no row, so point stays at the first line then."
+  (or (tired--goto-path path)
+      (let ((root (tired--path-key tired--directory))
+            (path (tired--path-key path))
+            (pending nil)
+            (inserted nil))
+        (when (string-prefix-p (file-name-as-directory root)
+                               (file-name-as-directory path))
+          (let ((parent (tired--path-key (file-name-directory path))))
+            (while (and (not (equal parent root))
+                        (string-prefix-p (file-name-as-directory root)
+                                         (file-name-as-directory parent)))
+              (push parent pending)
+              (setq parent (tired--path-key
+                            (file-name-directory parent))))))
+        (dolist (directory pending)
+          (unless (tired--inserted-p directory)
+            (condition-case nil
+                (progn (tired--insert-directory directory)
+                       (setq inserted t))
+              ;; `tired--insert-directory' records the level before
+              ;; it reads, so a failed read leaves a flag over no
+              ;; table, and the row would print no child at all.
+              (error (remhash (tired--branch-key nil directory)
+                              tired--inserted)))))
+        (when inserted
+          (tired--redraw)
+          (tired--goto-path path)))))
+
 (defun tired--row-shown-name (row)
   "Return the name that ROW prints, or nil for a section row."
   (declare (pure t) (side-effect-free t))
