@@ -187,11 +187,12 @@ when it runs.
 - Some commands carry no binding on purpose: `tired-clear-caches`,
   `tired-compute-sizes`, `tired-delete-now`, `tired-edit-names`,
   `tired-commit-edits`, `tired-abort-edits`, `tired-insert-subdir`,
-  `tired-expand-file`, `tired-collapse-file`, `tired-project` and
-  `tired-magit-status` take `M-x` and the menu alone.  `tired-undo`
-  and `tired-redo` take the `<undo>` and `<redo>` keysyms alone, so no
-  printable key and no menu entry reaches them.  `tired-core-test` and
-  `tired-file-ops-test` fail when a binding returns.
+  `tired-expand-file`, `tired-collapse-file`, `tired-close-fold`,
+  `tired-project` and `tired-magit-status` take `M-x` and the menu
+  alone.  `tired-undo` and `tired-redo` take the `<undo>` and `<redo>`
+  keysyms alone, so no printable key and no menu entry reaches them.
+  `tired-core-test` and `tired-file-ops-test` fail when a binding
+  returns.
 
 - Every file command clears the selection through
   `tired--clear-selection`.  Only the interactive `tired-select-none`

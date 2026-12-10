@@ -3808,6 +3808,81 @@ because `tired-next-line' leaves it on the name."
     (should (equal "nest" (tired-entry-name (tired--row-at-point))))
     (should (= 4 (current-column)))))
 
+(ert-deftest tired-close-fold-closes-the-enclosing-directory ()
+  "Point on a child row closes its directory and lands on its row."
+  (tired-test--with-fixture
+    (tired root)
+    (tired-test--goto "sub")
+    (tired-insert-subdir)
+    (tired-test--goto "inner.txt")
+    (tired-close-fold)
+    (should (equal "sub" (tired-entry-name (tired--row-at-point))))
+    (should (= 0 (current-column)))
+    (should-not (tired--inserted-p (expand-file-name "sub" root)))
+    (should-not (member "inner.txt" (tired-test--names)))))
+
+(ert-deftest tired-close-fold-closes-the-expanded-file ()
+  "Point on a section closes the file that holds its sections."
+  (tired-test--with-fixture
+    (tired-test--write "notes.org" "* Intro\n")
+    (tired root)
+    (tired-test--goto "notes.org")
+    (tired-expand-file)
+    (tired-test--goto-section "Intro")
+    (tired-close-fold)
+    (should (equal "notes.org" (tired-entry-name (tired--row-at-point))))
+    (should (= 0 (current-column)))
+    (should-not (tired--expanded-p (expand-file-name "notes.org" root)))
+    (should-not (tired-test--sections))))
+
+(ert-deftest tired-close-fold-closes-the-enclosing-section ()
+  "Point on a child section closes its parent section."
+  (tired-test--with-fixture
+    (tired-test--write "notes.org" "* Intro\n\n** Detail\n")
+    (tired root)
+    (tired-test--goto "notes.org")
+    (tired-expand-file)
+    (tired-test--goto-section "Detail")
+    (tired-close-fold)
+    (should (equal "Intro" (tired-section-label (tired--row-at-point))))
+    (should (= 2 (current-column)))
+    (should (equal (tired-test--sections) '(("Intro" . 1))))
+    (should (tired--expanded-p (expand-file-name "notes.org" root)))))
+
+(ert-deftest tired-close-fold-climbs-out-of-the-tree ()
+  "Repeated calls close one enclosing fold at a time.
+A row that holds an open fold stays its parent's child, so the first
+call closes the parent and not the row."
+  (tired-test--with-fixture
+    (let ((tired-collapse-single-child nil))
+      (tired root)
+      (tired-test--goto "sub")
+      (tired-insert-subdir)
+      (tired-test--goto "deep")
+      (tired-insert-subdir)
+      (tired-test--goto "leaf.txt")
+      (tired-close-fold)
+      (should (equal "deep" (tired-entry-name (tired--row-at-point))))
+      (should (= 2 (current-column)))
+      (tired-close-fold)
+      (should (equal "sub" (tired-entry-name (tired--row-at-point))))
+      (should (= 0 (current-column)))
+      (should-error (tired-close-fold) :type 'user-error))))
+
+(ert-deftest tired-close-fold-needs-an-enclosing-row ()
+  "A top-level row holds no fold above itself."
+  (tired-test--with-fixture
+    (tired root)
+    (tired-test--goto "alpha.txt")
+    (should-error (tired-close-fold) :type 'user-error)))
+
+(ert-deftest tired-close-fold-has-no-key ()
+  "The command takes `M-x' and the menu alone."
+  (should (commandp #'tired-close-fold))
+  (let ((keys (where-is-internal #'tired-close-fold tired-mode-map)))
+    (should (= 1 (length keys)))
+    (should (equal 'menu-bar (aref (car keys) 0)))))
+
 (ert-deftest tired-redraw-keeps-the-name-column ()
   "A redraw that a timer runs keeps point on the name of its row.
 The idle size pass repaints the listing after a view command, and

@@ -91,6 +91,13 @@
 ;;   printed row carries no branch of its own.  A directory reads once
 ;;   and a file parses once, so `tired--tables' and `tired--sections'
 ;;   stay keyed by the path alone.  See `docs/adr/0048'.
+;; - `tired-close-fold' reads the fold that holds point from the
+;;   printed depth and no stored parent: the printed cell minus its
+;;   name cell gives two spaces per level, and the nearest row above
+;;   with a smaller depth holds the row at point.  A line without a
+;;   row prints no depth and is skipped.  The command closes that row
+;;   through `tired--close-fold' and lands on it by key and rank, so a
+;;   repeated call climbs one level outward.  See `docs/adr/0050'.
 ;; - `tired-refresh' compares `tired--shown-stamps' with
 ;;   `tired--listing-stamps' first, so a listing that keeps every stamp
 ;;   reads no directory.  A path whose change reaches a printed row
@@ -5730,6 +5737,79 @@ their own folds."
         (tired--toggle-fold row (tired--row-branch))
       (tired--apply-to-rows-per-branch #'tired--toggle-tree))))
 
+(defun tired--row-depth-at (position)
+  "Return the printed depth of the row at POSITION, or nil.
+The name cell of a row holds two spaces per depth level, so the
+printed cell minus its name cell answers the depth without a tree
+walk.  Return nil for a line that holds no row."
+  (save-excursion
+    (goto-char position)
+    (let ((row (tired--row-at-point))
+          (columns (tabulated-list-get-entry)))
+      (when (and row columns)
+        (/ (- (length (aref columns 0))
+              (length (tired--row-name-cell row)))
+           2)))))
+
+(defun tired--enclosing-fold-position (depth)
+  "Return the position of the nearest row above point below DEPTH.
+DEPTH is the printed depth of the row at point, so the nearest row
+above with a smaller depth holds the row at point.  A line that
+holds no row, such as the blank line that an extra row function
+prints, is skipped.  Return nil when no row above prints shallower."
+  (save-excursion
+    (let (found)
+      (while (and (not found) (zerop (forward-line -1)))
+        (let ((here (tired--row-depth-at (point))))
+          (when (and here (< here depth))
+            (setq found (point)))))
+      found)))
+
+(defun tired--close-fold (row branch)
+  "Hide the children of ROW below BRANCH.
+ROW is a directory that the listing inserted, a file that it
+expanded, or a section whose children it shows.  Signal a user
+error on a row that holds no open fold."
+  (cond
+   ((tired-section-p row)
+    (unless (tired--section-folded-p row branch)
+      (tired--set-folded row t branch)))
+   ((tired--directory-entry-p row)
+    (unless (tired--inserted-p (tired-entry-path row) branch)
+      (user-error "No inserted directory: %s"
+                  (tired-entry-path row)))
+    (tired--forget-inserted (tired-entry-path row) branch))
+   ((tired-file-handler (tired-entry-path row))
+    (unless (tired--expanded-p (tired-entry-path row) branch)
+      (user-error "%s is not expanded"
+                  (file-name-nondirectory (tired-entry-path row))))
+    (tired--set-expanded (tired-entry-path row) nil branch))
+   (t (user-error "No fold to close"))))
+
+(defun tired-close-fold ()
+  "Close the fold that holds the row at point and land on its row.
+A fold is an inserted directory, an expanded file or an unfolded
+section, and the command closes the nearest one above point.  Point
+goes to the row that held it, so a second call closes the next fold
+outward and repeated calls walk out of the tree.  The row at point
+stays outside the fold, because `tired-toggle-subdir' closes the
+fold of that row itself.  Signal a user error when point holds no
+row, or when no row above holds it."
+  (interactive)
+  (let ((depth (tired--row-depth-at (point))))
+    (unless depth
+      (user-error "No row at point"))
+    (let ((position (tired--enclosing-fold-position depth)))
+      (unless position
+        (user-error "No fold holds the row at point"))
+      (let ((row (tired--row-at position))
+            (branch (tired--row-branch position))
+            (rank (tired--row-rank position)))
+        (tired--close-fold row branch)
+        (tired--redraw)
+        (tired--goto-row row rank)
+        (tired--beginning-of-name)))))
+
 ;;; Commands
 
 (defun tired-bookmark-make-record ()
@@ -6536,6 +6616,9 @@ command that needs an entry stays insensitive on an empty row."
      :active (tired--directory-entry-p (tired--row-at-point))]
     ["Toggle subtree" tired-toggle-subdir
      :active (tired--directory-entry-p (tired--row-at-point))]
+    ["Close enclosing fold" tired-close-fold
+     :active (tired--row-at-point)
+     :help "Hide the fold that holds point and land on its row"]
     ["Expand file" tired-expand-file
      :active (tired--row-at-point)
      :help "Show the sections that a handler extracts"]

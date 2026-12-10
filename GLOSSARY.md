@@ -298,6 +298,12 @@ Hide the child sections of one section row.  A fold is local to a
 section.  A collapse concerns a directory chain.
 _Avoid_: Collapse, close, hide
 
+**Enclosing fold**:
+The insert, the expansion or the fold that prints the rows around
+point.  `tired-close-fold` closes the nearest enclosing fold and puts
+point on the row that held it, so a repeated call climbs one level.
+_Avoid_: Parent fold, outer fold
+
 **Trash**:
 The session directory `tired-trash-directory' under
 `temporary-file-directory' that holds every path a Tired command

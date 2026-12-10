@@ -1306,6 +1306,13 @@ level, so a second press goes deeper.  =M-x tired-insert-subdir= and
 the =Insert subdirectory= menu entry insert the children of every
 target row.
 
+=M-x tired-close-fold= closes the fold that holds the row at point,
+whether an inserted directory, an expanded file or an unfolded
+section prints the rows around it.  Point lands on the row that held
+the fold, so a second call closes the next fold outward and repeated
+calls walk out of the tree.  The row at point stays outside the
+fold, because =TAB= closes the fold of that row itself.
+
 Sorting applies inside each directory, so sections never interleave.
 Directories still sort before files.  A symbolic link to a directory
 expands the same way and keeps its symlink face and its = -> target=
