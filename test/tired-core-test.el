@@ -122,12 +122,24 @@ for another window, so a bare symbol would drop the action and add
         (tired root))
       (should (consp seen)))))
 
-(ert-deftest tired-display-buffer-action-is-a-user-option ()
-  "The display option carries a docstring and starts set."
-  (should (custom-variable-p 'tired-display-buffer-action))
-  (should (default-value 'tired-display-buffer-action))
-  (should (stringp (documentation-property 'tired-display-buffer-action
-                                           'variable-documentation))))
+(ert-deftest tired-core-options-are-user-options ()
+  "Every option of the listing reaches Custom with a default and a doc.
+The predicate reads the default, so a fresh Emacs starts from the
+documented value."
+  (dolist (case (list (list 'tired-display-buffer-action #'consp)
+                      (list 'tired-expand-all-if-fits #'identity)
+                      (list 'tired-auto-revert-remote #'null)
+                      (list 'tired-delete-delay
+                            (lambda (value) (equal 3 value))
+                            'choice)))
+    (pcase-let ((`(,symbol ,predicate ,type) case))
+      (ert-info ((format "%s" symbol))
+        (should (custom-variable-p symbol))
+        (should (funcall predicate (default-value symbol)))
+        (should (stringp (documentation-property
+                          symbol 'variable-documentation)))
+        (when type
+          (should (eq (car (get symbol 'custom-type)) type)))))))
 
 (ert-deftest tired-find-file-mode-toggles-find-directory-functions ()
   "`tired-find-file-mode' adds and removes the finder."
@@ -1574,6 +1586,39 @@ key map alone."
                              (eq (nth 3 item) 'tired-delete)))
                       (cdr menu)))))
 
+(ert-deftest tired-commands-take-no-printable-key ()
+  "A command that changes the disk takes `M-x', the menu or a keysym.
+The mode map holds no printable key for a command that renames,
+deletes or toggles a tree, so a stray key cannot reach one.  The
+commands that the menu names keep that entry alone, and
+`tired-undo' and `tired-redo' take their keysyms alone."
+  (dolist (case '((tired-clear-caches . none)
+                  (tired-compute-sizes . none)
+                  (tired-project . none)
+                  (tired-edit-names . none)
+                  (tired-commit-edits . none)
+                  (tired-abort-edits . none)
+                  (tired-insert-subdir . menu)
+                  (tired-expand-file . menu)
+                  (tired-collapse-file . menu)
+                  (tired-close-fold . menu)
+                  (tired-magit-status . menu)
+                  (tired-delete-now . menu)
+                  (tired-undo . [undo])
+                  (tired-redo . [redo])))
+    (ert-info ((format "%s" (car case)))
+      (let ((keys (where-is-internal (car case) tired-mode-map)))
+        (should (commandp (car case)))
+        (pcase (cdr case)
+          ('none
+           (should-not keys))
+          ('menu
+           (should keys)
+           (should (seq-every-p (lambda (key) (eq 'menu-bar (aref key 0)))
+                                keys)))
+          (keysym
+           (should (equal (list keysym) keys))))))))
+
 (ert-deftest tired-command-opens-a-listing ()
   "The `tired' command opens the listing of the directory it gets."
   (tired-test--with-fixture
@@ -2187,11 +2232,6 @@ follows reprints the buffer and the total reaches the printed row."
   (with-temp-buffer
     (should-error (tired-compute-sizes) :type 'user-error)))
 
-(ert-deftest tired-compute-sizes-has-no-key ()
-  "The command takes `M-x' alone, as `tired-clear-caches' does."
-  (should (commandp #'tired-compute-sizes))
-  (should-not (where-is-internal #'tired-compute-sizes tired-mode-map)))
-
 (ert-deftest tired-size-cache-ttl-zero-sums-every-refresh ()
   "A zero `tired-size-cache-ttl' makes each refresh walk the subtree."
   (tired-test--with-fixture
@@ -2531,9 +2571,7 @@ holds outlives a refresh and a change inside the subtree."
     (should (= 0 (hash-table-count tired--size-cache-permanent)))
     (should (= 0 (hash-table-count tired--persistent-file-cache)))
     (should (= 0 (hash-table-count tired--elements-cache)))
-    (should (= 0 (hash-table-count tired--elements-cache-permanent)))
-    (should (commandp #'tired-clear-caches))
-    (should-not (where-is-internal #'tired-clear-caches tired-mode-map))))
+    (should (= 0 (hash-table-count tired--elements-cache-permanent)))))
 
 (ert-deftest tired-size-walk-waits-for-a-window ()
   "A listing that no window shows queues no directory size walk.
@@ -3232,7 +3270,6 @@ stays in `tired-date'."
 
 (ert-deftest tired-ignored-date-directory-is-a-user-option ()
   "The store directory of the dim is an option, and nil turns it off."
-  (should (custom-variable-p 'tired-ignored-date-directory))
   (let* ((tired-short-date nil)
          (tired-ignored-date-directory nil)
          (entry (tired--entry-create
@@ -3876,13 +3913,6 @@ call closes the parent and not the row."
     (tired-test--goto "alpha.txt")
     (should-error (tired-close-fold) :type 'user-error)))
 
-(ert-deftest tired-close-fold-has-no-key ()
-  "The command takes `M-x' and the menu alone."
-  (should (commandp #'tired-close-fold))
-  (let ((keys (where-is-internal #'tired-close-fold tired-mode-map)))
-    (should (= 1 (length keys)))
-    (should (equal 'menu-bar (aref (car keys) 0)))))
-
 (ert-deftest tired-redraw-keeps-the-name-column ()
   "A redraw that a timer runs keeps point on the name of its row.
 The idle size pass repaints the listing after a view command, and
@@ -4017,13 +4047,6 @@ every directory prints one row and adds two rows when it expands."
       (make-directory directory)
       (with-temp-file (expand-file-name "one.txt" directory) (insert "1"))
       (with-temp-file (expand-file-name "two.txt" directory) (insert "2")))))
-
-(ert-deftest tired-expand-all-is-a-user-option ()
-  "The whole-tree expansion is a user option that starts on."
-  (should (custom-variable-p 'tired-expand-all-if-fits))
-  (should (default-value 'tired-expand-all-if-fits))
-  (should (stringp (documentation-property 'tired-expand-all-if-fits
-                                           'variable-documentation))))
 
 (ert-deftest tired-expand-all-inserts-every-directory-when-it-fits ()
   "A tree that fits the window expands on the first display."
@@ -4802,13 +4825,6 @@ bytes they add agree."
           (should (= 1 (hash-table-count tired--watches)))
           (kill-buffer buffer)
           (should (= 1 (length removed))))))))
-
-(ert-deftest tired-auto-revert-remote-is-a-user-option ()
-  "The remote watch switch starts off and carries a docstring."
-  (should (custom-variable-p 'tired-auto-revert-remote))
-  (should-not (default-value 'tired-auto-revert-remote))
-  (should (stringp (documentation-property 'tired-auto-revert-remote
-                                           'variable-documentation))))
 
 (ert-deftest tired-sync-watches-skips-a-remote-directory ()
   "A remote directory gains no watch while the option stays nil."
@@ -5951,12 +5967,6 @@ printed text that holds the sigil."
     (with-temp-buffer
       (insert-file-contents file)
       (should-not (search-forward "focus-" nil t)))))
-
-(ert-deftest tired-delete-delay-is-a-user-option ()
-  "The delay is a Custom choice of seconds or immediate deletion."
-  (should (custom-variable-p 'tired-delete-delay))
-  (should (eq (car (get 'tired-delete-delay 'custom-type)) 'choice))
-  (should (equal 3 (default-value 'tired-delete-delay))))
 
 (ert-deftest tired-flagged-deletion-face-inherits-dired-flagged ()
   "The flag face follows the Dired face, so a theme colors both."

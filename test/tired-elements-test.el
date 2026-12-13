@@ -203,15 +203,6 @@ not a file."
     (should (= 1 (tired--elements-value (tired-test--entry "a.md"))))
     (should (= 1 (tired--elements-value (tired-test--entry "b.md"))))))
 
-(ert-deftest tired-elements-markdown-survives-a-chunk-boundary ()
-  "A heading split across two chunks still counts."
-  (tired-test--with-fixture
-    (tired-test--write "a.md" "text\n# A\ntext\n# B\n")
-    (let ((tired-elements-chunk-size 5))
-      (tired root)
-      (tired-test--flush-elements))
-    (should (= 2 (tired--elements-value (tired-test--entry "a.md"))))))
-
 (ert-deftest tired-elements-markdown-returns-nil-for-a-plain-file ()
   "A file without a heading has no count."
   (tired-test--with-fixture
@@ -265,15 +256,6 @@ The header row counts, and a blank line stays out."
     (should (= 0 (tired--elements-value (tired-test--entry "b.csv"))))
     (should (equal "0" (tired-test--elements-cell "a.csv")))))
 
-(ert-deftest tired-elements-csv-survives-a-chunk-boundary ()
-  "A quoted field and a comment cross a chunk boundary."
-  (tired-test--with-fixture
-    (tired-test--write "a.csv" "name,qty\n# c\n1,\"a\nb\"\n")
-    (let ((tired-elements-chunk-size 3))
-      (tired root)
-      (tired-test--flush-elements))
-    (should (= 2 (tired--elements-value (tired-test--entry "a.csv"))))))
-
 ;;; Parquet
 
 (ert-deftest tired-elements-parquet-counts-the-rows ()
@@ -299,16 +281,6 @@ The header row counts, and a blank line stays out."
     (should-not (tired--elements-value (tired-test--entry "a.parquet")))
     (should-not (tired--elements-value (tired-test--entry "b.parquet")))
     (should-not (tired--elements-value (tired-test--entry "c.parquet")))))
-
-(ert-deftest tired-elements-parquet-survives-a-chunk-boundary ()
-  "A footer larger than one chunk parses over several steps."
-  (tired-test--with-fixture
-    (tired-test--write-bytes "a.parquet"
-      (tired-test--parquet-content (tired-test--parquet-footer 1234)))
-    (let ((tired-elements-chunk-size 4))
-      (tired root)
-      (tired-test--flush-elements))
-    (should (= 1234 (tired--elements-value (tired-test--entry "a.parquet"))))))
 
 (ert-deftest tired-elements-parquet-skips-every-schema-field ()
   "The skipper walks a schema of every Thrift type."
@@ -338,6 +310,30 @@ The header row counts, and a blank line stays out."
 (ert-deftest tired-elements-parquet-returns-nil-without-a-row-count ()
   "A footer that ends before field 3 has no count."
   (should-not (tired--parquet-count (unibyte-string #x15 #x02 #x00))))
+
+;;; The chunk size
+
+(ert-deftest tired-elements-dissectors-survive-a-chunk-boundary ()
+  "A chunk size that splits the source still counts what it holds.
+The reader hands a dissector one chunk at a time, so a heading, a
+quoted field and a footer each cross a boundary."
+  (dolist (case (list (list "a.md" "text\n# A\ntext\n# B\n" 5 2)
+                      (list "a.csv" "name,qty\n# c\n1,\"a\nb\"\n" 3 2)
+                      (list "a.parquet"
+                            (tired-test--parquet-content
+                             (tired-test--parquet-footer 1234))
+                            4 1234)))
+    (pcase-let ((`(,name ,content ,size ,count) case))
+      (ert-info ((format "%s, chunk size %d" name size))
+        (tired-test--with-fixture
+          (if (string-suffix-p ".parquet" name)
+              (tired-test--write-bytes name content)
+            (tired-test--write name content))
+          (let ((tired-elements-chunk-size size))
+            (tired root)
+            (tired-test--flush-elements))
+          (should (= count (tired--elements-value
+                            (tired-test--entry name)))))))))
 
 ;;; The section fallback
 

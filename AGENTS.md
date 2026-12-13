@@ -191,8 +191,10 @@ when it runs.
   `tired-project` and `tired-magit-status` take `M-x` and the menu
   alone.  `tired-undo` and `tired-redo` take the `<undo>` and `<redo>`
   keysyms alone, so no printable key and no menu entry reaches them.
-  `tired-core-test` and `tired-file-ops-test` fail when a binding
-  returns.
+  That list is one table in `tired-commands-take-no-printable-key`,
+  which states for each command whether it takes no key, the menu
+  entry alone or its keysym, so a command that gains a key fails the
+  suite.  A command that joins the list joins that table alone.
 
 - Every file command clears the selection through
   `tired--clear-selection`.  Only the interactive `tired-select-none`
@@ -352,6 +354,11 @@ suffix, because the loader must stay a test-only list.
 
 `test/tired-test-helper.el` holds the macros.  Read their docstrings
 before you write a test.
+
+- A family of cases that differs in one token, such as the copy and
+  the move of one rule, is one `dolist` table with an `ert-info` row
+  per case, so a failure still names the command and the input that
+  broke.
 
 - Batch Emacs runs no queue timer and no reprint timer.
   `tired-test--with-fixture` binds a private element cache and an empty
