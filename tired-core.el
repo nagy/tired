@@ -1263,21 +1263,32 @@ installs it.")
 
 ;;; Entries, tables and sorting
 
-(defun tired--read-entries (directory)
+(defun tired--read-entries (directory &optional noerror)
   "Return a hash table of entries for DIRECTORY.
 The table maps file names to `tired-entry' structs.  One
 `file-remote-p' call answers the network state of every row of the
-directory, so a redraw asks no second time per row."
-  (let ((table (make-hash-table :test #'equal))
-        (remote (if (file-remote-p (file-name-as-directory directory))
-                    t
-                  'local)))
-    (dolist (pair (directory-files-and-attributes directory nil nil t))
-      (let ((name (car pair)))
-        (unless (member name '("." ".."))
-          (puthash name (tired--make-entry directory name (cdr pair) remote)
-                   table))))
-    table))
+directory, so a redraw asks no second time per row.  With NOERROR,
+return nil for an unreadable directory instead of signaling."
+  (let ((pairs nil)
+        (readable t))
+    (condition-case err
+        (setq pairs (directory-files-and-attributes directory nil nil t))
+      (error
+       (if noerror
+           (setq readable nil)
+         (signal (car err) (cdr err)))))
+    (when readable
+      (let ((table (make-hash-table :test #'equal))
+            (remote (if (file-remote-p (file-name-as-directory directory))
+                        t
+                      'local)))
+        (dolist (pair pairs)
+          (let ((name (car pair)))
+            (unless (member name '("." ".."))
+              (puthash name (tired--make-entry directory name (cdr pair)
+                                                remote)
+                       table))))
+        table))))
 
 (defun tired--path-in-directory (directory name)
   "Return the path that DIRECTORY joins to NAME, keeping a tilde a name.
@@ -1914,12 +1925,22 @@ the dotfile setting."
                table))
     (tired--sort-rows (nreverse rows))))
 
+(defun tired--directory-read (directory)
+  "Return (NAMES . READABLE) for DIRECTORY.
+NAMES holds the entry names without `.` and `..`, or nil.  READABLE
+is non-nil when the read succeeded, so an empty directory is
+distinct from an unreadable one."
+  (declare (side-effect-free t))
+  (condition-case nil
+      (cons (seq-remove (lambda (name) (member name '("." "..")))
+                        (directory-files directory nil nil t))
+            t)
+    (error nil)))
+
 (defun tired--directory-names (directory)
   "Return the entry names of DIRECTORY, or nil when unreadable."
   (declare (side-effect-free t))
-  (ignore-errors
-    (seq-remove (lambda (name) (member name '("." "..")))
-                (directory-files directory nil nil t))))
+  (car (tired--directory-read directory)))
 
 (cl-defstruct (tired--chain (:constructor tired--chain-create))
   "One cached single-child chain walk.
@@ -2969,7 +2990,7 @@ STAMP holds the `float-time' at which the walk started, so every
 directory that the walk reaches carries one cache age.  STACK holds
 the frames of the walk, the deepest first.  A frame is a plist with
 `:directory', `:phase', `:pending', `:count', `:total',
-`:names' and `:rules'."
+`:names', `:rules' and `:readable'."
   stamp
   stack)
 
@@ -2978,15 +2999,17 @@ the frames of the walk, the deepest first.  A frame is a plist with
 `:phase' names the step that the frame needs next, `:pending' holds
 the names that the frame has not counted yet, `:count' counts the
 names that the frame saw, `:total' sums the bytes of its regular
-files, `:names' holds the child directories that it visits and
-`:rules' holds the matcher of `tired-persistent-files'."
+files, `:names' holds the child directories that it visits,
+`:rules' holds the matcher of `tired-persistent-files' and
+`:readable' says whether the directory read succeeded."
   (list :directory (expand-file-name directory)
         :phase 'read
         :pending nil
         :count 0
         :total 0
         :names nil
-        :rules nil))
+        :rules nil
+        :readable t))
 
 (defun tired--size-cache-valid-p (value)
   "Return non-nil when VALUE holds a total young enough to reuse."
@@ -3095,10 +3118,12 @@ that the file never changes stores the size that the walk just read."
 (defun tired--size-walk-scanned (frame)
   "Return FRAME ready to visit its children, with its count recorded.
 The count lands in `tired--child-cache', so the Elements column reads
-no directory of its own."
-  (puthash (tired--path-key (plist-get frame :directory))
-           (plist-get frame :count)
-           tired--child-cache)
+no directory of its own.  An unreadable directory records no count,
+because zero children and a failed read are different answers."
+  (let ((key (tired--path-key (plist-get frame :directory))))
+    (if (plist-get frame :readable)
+        (puthash key (plist-get frame :count) tired--child-cache)
+      (remhash key tired--child-cache)))
   (plist-put frame :phase 'visit))
 
 (defun tired--size-walk-whole-pairs (directory pending rules)
@@ -3165,8 +3190,11 @@ See `docs/adr/0029' and `docs/adr/0043'."
   (let* ((stack (tired--size-walk-stack walk))
          (frame (car stack))
          (directory (plist-get frame :directory))
-         (names (tired--directory-names directory))
-         (ready (plist-put frame :rules (tired--persistent-file-matcher))))
+         (read (tired--directory-read directory))
+         (names (car read))
+         (ready (plist-put (plist-put frame :rules
+                                      (tired--persistent-file-matcher))
+                           :readable (cdr read))))
     (setcar stack
             (if (> (length names) tired--size-walk-single-read-limit)
                 (plist-put (plist-put ready :pending names) :phase 'stat)
@@ -5225,7 +5253,8 @@ here, so the refresh prints an empty listing instead of raising
     (dolist (directory (tired--read-set-directories
                         (tired--listing-read-set)))
       (when (file-directory-p directory)
-        (puthash directory (tired--read-entries directory) tables)))
+        (when-let* ((table (tired--read-entries directory t)))
+          (puthash directory table tables))))
     tables))
 
 (defun tired--tables-equal-p (first second)

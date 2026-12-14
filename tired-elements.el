@@ -896,15 +896,18 @@ Return nil when no handler claims PATH."
 Count every immediate child, dotfiles included, and never a subtree.
 A shown directory already holds its names in its entry table, and a
 directory that the size walk read keeps its count in
-`tired--child-cache', so neither costs a second read.
-Return nil for a file."
+`tired--child-cache', so neither costs a second read.  Return nil
+for a file and for an unreadable directory."
   (when (file-directory-p path)
     (let ((table (and (derived-mode-p 'tired-mode)
                       (tired--table path))))
       (cond
        (table (hash-table-count table))
        ((tired--child-count path))
-       (t (length (tired--directory-names path)))))))
+       (t
+        (let ((read (tired--directory-read path)))
+          (when (cdr read)
+            (length (car read)))))))))
 
 (setq tired--elements-value-function #'tired--elements-value
       tired--elements-queue-function #'tired--elements-queue

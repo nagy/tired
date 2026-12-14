@@ -100,6 +100,60 @@ not a file."
       (tired--apply-filter "inner")
       (should (= before (tired--elements-value (tired-test--entry "sub")))))))
 
+(ert-deftest tired-elements-directory-returns-nil-for-an-unreadable-directory ()
+  "An unreadable directory has no element count, not a false zero."
+  (tired-test--with-fixture
+    (let ((broken (expand-file-name "sub" root))
+          (original (symbol-function 'directory-files))
+          (tired--child-cache (make-hash-table :test #'equal)))
+      (cl-letf (((symbol-function 'directory-files)
+                 (lambda (directory &rest arguments)
+                   (if (equal (directory-file-name
+                               (expand-file-name directory))
+                              (directory-file-name broken))
+                       (signal 'file-error
+                               (list "Opening directory" directory))
+                     (apply original directory arguments)))))
+        (should-not (tired-elements-directory broken))))))
+
+(ert-deftest tired-elements-directory-returns-nil-for-a-shown-unreadable-one ()
+  "A shown directory whose read failed has no element count, not zero."
+  (tired-test--with-fixture
+    (let ((broken (expand-file-name "sub" root))
+          (original-attributes
+           (symbol-function 'directory-files-and-attributes))
+          (original-files (symbol-function 'directory-files)))
+      (tired root)
+      (tired-test--goto "sub")
+      (tired-insert-subdir)
+      (cl-letf (((symbol-function 'directory-files-and-attributes)
+                 (lambda (directory &rest arguments)
+                   (if (equal (directory-file-name
+                               (expand-file-name directory))
+                              (directory-file-name broken))
+                       (signal 'file-error
+                               (list "Reading directory" directory))
+                     (apply original-attributes directory arguments)))))
+        (tired-refresh))
+      (should-not (tired--table broken))
+      (cl-letf (((symbol-function 'directory-files)
+                 (lambda (directory &rest arguments)
+                   (if (equal (directory-file-name
+                               (expand-file-name directory))
+                              (directory-file-name broken))
+                       (signal 'file-error
+                               (list "Opening directory" directory))
+                     (apply original-files directory arguments)))))
+        (should-not (tired-elements-directory broken))))))
+
+(ert-deftest tired-elements-directory-counts-an-empty-directory-as-zero ()
+  "An empty readable directory counts zero children."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "empty" root))
+    (let ((tired--child-cache (make-hash-table :test #'equal)))
+      (should (= 0 (tired-elements-directory
+                    (expand-file-name "empty" root)))))))
+
 (ert-deftest tired-elements-directory-returns-nil-for-a-file ()
   "A file row reaches the file dissectors, not the directory count."
   (tired-test--with-fixture

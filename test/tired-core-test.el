@@ -4270,6 +4270,48 @@ current depth, so the sibling never loses its rows to a subtree."
                        '("sub" ".hidden" "link" "alpha.txt"
                          "beta.txt")))))))
 
+(ert-deftest tired-refresh-survives-an-unreadable-directory ()
+  "A directory that cannot be read leaves no table, not an error."
+  (tired-test--with-fixture
+    (let ((broken (expand-file-name "sub" root))
+          (original (symbol-function 'directory-files-and-attributes)))
+      (tired root)
+      (tired-test--goto "sub")
+      (tired-insert-subdir)
+      (should (member "inner.txt" (tired-test--names)))
+      (cl-letf (((symbol-function 'directory-files-and-attributes)
+                 (lambda (directory &rest arguments)
+                   (if (equal (directory-file-name
+                               (expand-file-name directory))
+                              (directory-file-name broken))
+                       (signal 'file-error
+                               (list "Reading directory" directory))
+                     (apply original directory arguments)))))
+        (tired-refresh))
+      (should (member "sub" (tired-test--names)))
+      (should-not (member "inner.txt" (tired-test--names))))))
+
+(ert-deftest tired-size-walk-leaves-an-unreadable-directory-unread ()
+  "An unreadable directory stores and keeps no child count for Elements."
+  (tired-test--with-fixture
+    (let ((broken (expand-file-name "sub" root))
+          (original (symbol-function 'tired--directory-read))
+          (tired-directory-size t))
+      (tired root)
+      (tired-test--flush-sizes)
+      (let ((key (tired--path-key broken)))
+        (should (gethash key tired--child-cache))
+        (cl-letf (((symbol-function 'tired--directory-read)
+                   (lambda (directory)
+                     (if (equal (directory-file-name
+                                 (expand-file-name directory))
+                                (directory-file-name broken))
+                         nil
+                       (funcall original directory)))))
+          (tired-refresh)
+          (tired-test--flush-sizes)
+          (should-not (gethash key tired--child-cache)))))))
+
 (ert-deftest tired-expand-all-skips-a-directory-that-a-read-fails ()
   "A directory that fails to read stays collapsed, and the trial goes on."
   (tired-test--with-fixture
