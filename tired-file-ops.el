@@ -581,6 +581,13 @@ Return nil when PATH is absent."
   (when (tired--path-exists-p path)
     (tired--trash-move path)))
 
+(defun tired--restore-destination (previous target)
+  "Restore PREVIOUS to TARGET, or signal when the move fails.
+PREVIOUS names a path in the trash and TARGET the replaced path."
+  (unless (tired--restore-path previous target)
+    (signal 'file-error
+            (list "Cannot restore" target "from" previous))))
+
 (defun tired--name-target (path name)
   "Return the path that PATH becomes when its base name is NAME.
 The result joins PATH's directory and NAME as plain text, so no
@@ -697,19 +704,32 @@ The copy never calls a shell."
      "Copied" (abbreviate-file-name (directory-file-name destination))
      (lambda (path)
        (let* ((target (gethash path plan))
-              (previous (tired--replace-with-trash target)))
-         (when previous
-           (push (cons previous target) trashed))
-         (condition-case err
-             (if (file-directory-p path)
-                 (copy-directory path target)
-               (copy-file path target))
-           (error
-            (when previous
-              (setq trashed (delete (assoc previous trashed) trashed))
-              (ignore-errors (tired--restore-path previous target)))
-            (signal err)))
-         (push target created)))
+              (staging-root (make-temp-file
+                             (expand-file-name "tired-copy-"
+                                               (file-name-directory target))
+                             t))
+              (staging (tired--path-in-directory
+                        staging-root
+                        (file-name-nondirectory
+                         (directory-file-name target))))
+              previous)
+         (unwind-protect
+             (progn
+               (if (file-directory-p path)
+                   (copy-directory path staging)
+                 (copy-file path staging))
+               (setq previous (tired--replace-with-trash target))
+               (condition-case err
+                   (rename-file staging target)
+                 (error
+                  (when previous
+                    (tired--restore-destination previous target))
+                  (signal err)))
+               (when previous
+                 (push (cons previous target) trashed))
+               (push target created))
+           (when (tired--path-exists-p staging-root)
+             (delete-directory staging-root t)))))
      paths
      nil
      (append paths targets))
@@ -840,9 +860,12 @@ name edit holds the buffer text."
                           (tired--replace-with-trash target)))
               (moved nil)
               (trashed nil))
-          (rename-file path target)
-          (when tired-rename-visiting-buffer
-            (tired--rename-visiting-buffers path target))
+          (condition-case err
+              (rename-file path target)
+            (error
+             (when previous
+               (tired--restore-destination previous target))
+             (signal err)))
           (setq moved (list (cons target path)))
           (when previous
             (setq trashed (list (cons previous target))))
@@ -850,9 +873,18 @@ name edit holds the buffer text."
            (format "rename %s to %s" old name)
            (lambda () (tired--undo-move moved trashed))
            (lambda () (tired--redo-move moved trashed)))
-          (tired-refresh)
-          (tired--goto-path target)
-          (message "Renamed %s to %s" old name))))))
+          (let ((buffer-error nil))
+            (when tired-rename-visiting-buffer
+              (condition-case err
+                  (tired--rename-visiting-buffers path target)
+                (error
+                 (setq buffer-error (error-message-string err)))))
+            (tired-refresh)
+            (tired--goto-path target)
+            (message "Renamed %s to %s%s" old name
+                     (if buffer-error
+                         (format " (buffer not updated: %s)" buffer-error)
+                       ""))))))))
 
 ;;; Name edits
 

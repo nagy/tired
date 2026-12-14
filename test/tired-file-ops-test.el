@@ -80,6 +80,29 @@
         (should (file-directory-p (expand-file-name "sub" destination)))
         (should-not tired--selection)))))
 
+(ert-deftest tired-copy-failure-keeps-the-old-destination ()
+  "A failed copy leaves the old destination and no partial copy."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (let ((destination (expand-file-name "out" root)))
+        (make-directory destination)
+        (with-temp-file (expand-file-name "alpha.txt" destination)
+          (insert "old"))
+        (tired-test--goto "alpha.txt")
+        (cl-letf (((symbol-function 'copy-file)
+                   (lambda (_from to &rest _)
+                     (with-temp-file to (insert "partial"))
+                     (error "Copy failed"))))
+          (tired-copy destination))
+        (should (equal (tired-test--contents
+                        (expand-file-name "alpha.txt" destination))
+                       "old"))
+        (should (equal (directory-files destination nil "\\`[^.]")
+                       '("alpha.txt")))
+        (should-not (tired-test--trash-entries))
+        (should-not tired--undo-actions)))))
+
 (ert-deftest tired-copy-overwrite-moves-old-file-to-trash ()
   "Copy puts a replaced destination into the trash and undo restores it."
   (tired-test--with-fixture
@@ -298,6 +321,42 @@ The buffer keeps the modified flag that the user set."
       (should (file-regular-p (expand-file-name "gamma.txt" root)))
       (should (file-regular-p (expand-file-name "alpha.txt" root)))
       (should (= 1 (length tired--selection))))))
+
+(ert-deftest tired-rename-failure-restores-the-destination ()
+  "A failed rename puts the trashed destination back."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (tired-test--goto "alpha.txt")
+      (let ((source (expand-file-name "alpha.txt" root))
+            (target (expand-file-name "beta.txt" root))
+            (original (symbol-function 'rename-file)))
+        (cl-letf (((symbol-function 'rename-file)
+                   (lambda (from to &rest args)
+                     (if (equal from source)
+                         (error "Rename failed")
+                       (apply original from to args)))))
+          (should-error (tired-rename "beta.txt")))
+        (should (equal (tired-test--contents source) "abc"))
+        (should (equal (tired-test--contents target) (make-string 40 ?x)))
+        (should-not (tired-test--trash-entries))
+        (should-not tired--undo-actions)))))
+
+(ert-deftest tired-rename-keeps-undo-when-a-buffer-update-fails ()
+  "A failed visiting-buffer update does not lose the disk rename or undo."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (tired-test--goto "alpha.txt")
+      (cl-letf (((symbol-function 'tired--rename-visiting-buffers)
+                 (lambda (&rest _) (error "Buffer busy"))))
+        (let ((lines (tired-test--with-messages (tired-rename "renamed.txt"))))
+          (should (string-match-p "buffer not updated" (car lines)))))
+      (should (file-regular-p (expand-file-name "renamed.txt" root)))
+      (should-not (file-exists-p (expand-file-name "alpha.txt" root)))
+      (should tired--undo-actions)
+      (tired-undo)
+      (should (file-regular-p (expand-file-name "alpha.txt" root))))))
 
 (ert-deftest tired-rename-replaces-an-existing-path ()
   "Rename puts the replaced path into the trash and undo restores both."
