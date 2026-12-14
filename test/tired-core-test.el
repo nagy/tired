@@ -2856,6 +2856,42 @@ step costs 0.1 seconds and a test of a budget needs no sleep."
       (should (= 5 size-steps))
       (should (= 2 (length tired--queue-jobs))))))
 
+(ert-deftest tired--queue-pass-keeps-jobs-when-a-step-signals ()
+  "A signal from a step keeps every unfinished job in the queue."
+  (tired-test--with-fixture
+    (let ((calls 0)
+          (second-calls 0))
+      (tired--queue-enqueue
+       (tired--job-create
+        :kind 'size
+        :key "second"
+        :owners (list (current-buffer))
+        :step (lambda (_job) (setq second-calls (1+ second-calls)) :done)))
+      (tired--queue-enqueue
+       (tired--job-create
+        :kind 'size
+        :key "first"
+        :owners (list (current-buffer))
+        :step (lambda (_job)
+                (setq calls (1+ calls))
+                (if (= calls 1)
+                    (signal 'quit nil)
+                  :done))))
+      (condition-case nil
+          (progn (tired--queue-run)
+                 (ert-fail "Expected a quit"))
+        (quit nil))
+      (should (= 1 calls))
+      (should (= 2 (length tired--queue-jobs)))
+      (should (tired--queue-job 'size "first"))
+      (should (tired--queue-job 'size "second"))
+      (tired--queue-run)
+      (should (= 2 calls))
+      (should (= 1 second-calls))
+      (should-not tired--queue-jobs)
+      (should-not (tired--queue-job 'size "first"))
+      (should-not (tired--queue-job 'size "second")))))
+
 (ert-deftest tired--queue-budget-bounds-one-job-alone ()
   "A nil budget bounds no other job, and a spent budget keeps its job."
   (tired-test--with-fixture

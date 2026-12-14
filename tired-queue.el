@@ -214,40 +214,54 @@ per step."
   (let ((pending tired--queue-jobs)
         (kept nil)
         (spent (make-hash-table :test #'eq))
-        (progress t))
+        (progress t)
+        (current nil))
     (setq tired--queue-jobs nil)
-    (catch 'done
-      (while (or pending kept)
-        (when (input-pending-p)
-          (throw 'done nil))
-        (if (null pending)
-            ;; Every job took its turn, so the unfinished ones take the
-            ;; next round inside this pass, and a round that spends no
-            ;; step leaves the queue for the next pass.
-            (if progress
-                (setq pending (nreverse kept)
-                      kept nil
-                      progress nil)
+    (unwind-protect
+        (catch 'done
+          (while (or pending kept)
+            (when (input-pending-p)
               (throw 'done nil))
-          (let* ((job (pop pending))
-                 (budget (tired--job-budget job))
-                 (used (gethash job spent 0)))
-            (when (tired--queue-holds-p job)
-              (if (and budget (>= used budget))
-                  (push job kept)
-                (let ((start (float-time)))
-                  (setq progress t)
-                  (if (eq (funcall (tired--job-step job) job) :done)
-                      (tired--queue-finish job)
-                    (puthash job (+ used (- (float-time) start)) spent)
-                    (push job kept)))))))))
-    (setq tired--queue-jobs
-          (nconc (nreverse kept) pending (nreverse tired--queue-jobs))))
-  (when tired--queue-jobs
-    (tired--queue-schedule
-     (and (input-pending-p) tired--queue-busy-delay)))
-  (when tired--queue-dirty
-    (tired--queue-reprint-schedule)))
+            (if (null pending)
+                ;; Every job took its turn, so the unfinished ones take the
+                ;; next round inside this pass, and a round that spends no
+                ;; step leaves the queue for the next pass.
+                (if progress
+                    (setq pending (nreverse kept)
+                          kept nil
+                          progress nil)
+                  (throw 'done nil))
+              (let* ((job (pop pending))
+                     (budget (tired--job-budget job))
+                     (used (gethash job spent 0)))
+                (when (tired--queue-holds-p job)
+                  (if (and budget (>= used budget))
+                      (push job kept)
+                    (let ((start (float-time)))
+                      (setq progress t
+                            current job)
+                      (if (eq (funcall (tired--job-step job) job) :more)
+                          (progn
+                            (puthash job (+ used (- (float-time) start))
+                                     spent)
+                            (push job kept)
+                            (setq current nil))
+                        (setq current nil)
+                        (tired--queue-finish job)))))))))
+      ;; A step or a finish can signal, including a quit.  Restore the
+      ;; jobs that the pass removed from the global list, and keep a job
+      ;; whose step was interrupted if it still holds its queue place.
+      (setq tired--queue-jobs
+            (nconc (nreverse kept)
+                   (when (and current (tired--queue-holds-p current))
+                     (list current))
+                   pending
+                   (nreverse tired--queue-jobs)))
+      (when tired--queue-jobs
+        (tired--queue-schedule
+         (and (input-pending-p) tired--queue-busy-delay)))
+      (when tired--queue-dirty
+        (tired--queue-reprint-schedule)))))
 
 (defun tired--queue-schedule (&optional delay)
   "Arrange one more pass after DELAY seconds.
