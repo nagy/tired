@@ -139,10 +139,11 @@
 ;;   option governs the next `tired-delete' alone.  The shared body
 ;;   passes a refresh function that drops the removed paths from the
 ;;   tables and redraws, so a delete reads no directory.
-;;   `tired--forget-deleted-path' removes the parent entry, an inserted
-;;   subtree and the expansion, section and fold state, and the caller
-;;   bumps `tired--collapse-generation' so a collapsed chain checks its
-;;   stamps again.
+;;   `tired--forget-deleted-path' removes the parent entry, the section
+;;   parse and every branch's open state through
+;;   `tired--forget-open-state', so this file reads no open-state key
+;;   layout.  The caller bumps `tired--collapse-generation' so a
+;;   collapsed chain checks its stamps again.
 
 ;;; Code:
 
@@ -1221,16 +1222,6 @@ collapsed chain that reached PATH checks its stamps again."
                      (gethash parent tired--tables))))
     (when table
       (remhash name table))
-    (when (hash-table-p tired--inserted)
-      (tired--forget-inserted key :all))
-    (when (hash-table-p tired--expanded)
-      (let (gone)
-        (maphash (lambda (other _ignore)
-                   (when (tired--path-under-p (cdr other) key)
-                     (push other gone)))
-                 tired--expanded)
-        (dolist (other gone)
-          (remhash other tired--expanded))))
     (when (hash-table-p tired--sections)
       (let (gone)
         (maphash (lambda (other _ignore)
@@ -1239,16 +1230,7 @@ collapsed chain that reached PATH checks its stamps again."
                  tired--sections)
         (dolist (other gone)
           (remhash other tired--sections))))
-    (when (hash-table-p tired--folded)
-      (let (gone)
-        (maphash (lambda (fold-key _ignore)
-                   ;; A fold key holds the branch beside
-                   ;; `tired--section-key', so its cadr is the file.
-                   (when (tired--path-under-p (car (cdr fold-key)) key)
-                     (push fold-key gone)))
-                 tired--folded)
-        (dolist (fold-key gone)
-          (remhash fold-key tired--folded))))))
+    (tired--forget-open-state key)))
 
 (defun tired--refresh-after-delete (paths)
   "Refresh the current listing after PATHS left the disk.

@@ -5478,6 +5478,40 @@ rank: a path alone cannot name the row that a redraw started from."
                            '("default" "tired"))))
         (ignore-errors (delete-directory outside t))))))
 
+(ert-deftest tired-forget-open-state-clears-twin-branches-and-folds ()
+  "Forgetting a path clears open state of every branch and section.
+Inserted directories, expanded files and folded sections keep one
+key shape, and no caller needs that shape to forget a path."
+  (tired-test--with-fixture
+    (tired-test--write "notes.org" "* One\n** Child\n")
+    (tired root)
+    (let* ((sub (expand-file-name "sub" root))
+           (notes (expand-file-name "notes.org" root))
+           (branch-a (cons "a" notes))
+           (branch-b (cons "b" notes))
+           (section (car (tired-file-sections notes t))))
+      (tired--set-inserted sub t branch-a)
+      (tired--set-inserted sub t branch-b)
+      (tired--set-expanded notes t branch-a)
+      (tired--set-expanded notes t branch-b)
+      (tired--set-folded section t branch-a)
+      (tired--set-folded section t branch-b)
+      (should (tired--inserted-p sub branch-a))
+      (should (tired--inserted-p sub branch-b))
+      (should (tired--expanded-p notes branch-a))
+      (should (tired--expanded-p notes branch-b))
+      (should (tired--section-folded-p section branch-a))
+      (should (tired--section-folded-p section branch-b))
+      (tired--forget-open-state sub)
+      (should-not (tired--inserted-anywhere-p sub))
+      (should (tired--expanded-p notes branch-a))
+      (should (tired--expanded-p notes branch-b))
+      (tired--forget-open-state notes)
+      (should-not (tired--expanded-anywhere-p notes))
+      (should-not (tired--section-folded-p section branch-a))
+      (should-not (tired--section-folded-p section branch-b))
+      (should (zerop (hash-table-count tired--folded))))))
+
 (ert-deftest tired-extra-rows-expand-a-file-apart ()
   "Two extra rows may name one file, and its sections follow the row.
 A file opens below the printed copy that a command reached, and a

@@ -135,10 +135,11 @@ when it runs.
   store path.  Two extra rows can name one directory, as two flake
   package attributes share a store path, so each of them walks a
   branch of its own and the branch is part of every state key:
-  `tired--branch-key' joins it to the path for `tired--inserted',
-  `tired--expanded' and `tired--folded', while `tired--tables' and
-  `tired--sections' key the path alone, so one directory reads once
-  and one file parses once however many copies print them.  A command
+  `tired--open-key' joins it to the path or section key for
+  `tired--inserted', `tired--expanded' and `tired--folded', while
+  `tired--tables' and `tired--sections' key the path alone, so one
+  directory reads once and one file parses once however many copies
+  print them.  A command
   reads the branch of each target from `tired--row-branches', which
   the redraw fills from the walk, because a path names two printed
   rows there: `tired--apply-to-rows-per-branch' prefers the copy that

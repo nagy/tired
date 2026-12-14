@@ -88,9 +88,12 @@
 ;;   of a section key on the branch beside the path.  The walk passes the
 ;;   branch that it prints below, the redraw saves it per printed line
 ;;   in `tired--row-branches', and a command reads it there, because a
-;;   printed row carries no branch of its own.  A directory reads once
-;;   and a file parses once, so `tired--tables' and `tired--sections'
-;;   stay keyed by the path alone.  See `docs/adr/0048'.
+;;   printed row carries no branch of its own.  The branch-keyed
+;;   open-state module owns the three tables, their key shape, open and
+;;   close dispatch and forgetting descendants by path.  A directory
+;;   reads once and a file parses once, so `tired--tables' and
+;;   `tired--sections' stay keyed by the path alone.  See
+;;   `docs/adr/0048'.
 ;; - `tired-close-fold' reads the fold that holds point from the
 ;;   printed depth and no stored parent: the printed cell minus its
 ;;   name cell gives two spaces per level, and the nearest row above
@@ -1057,7 +1060,7 @@ prints, or nil for an empty cell."
 
 (defvar-local tired--inserted nil
   "Hash table of the directory children that the listing prints.
-`tired--branch-key' names a key: the branch beside the path.  One
+`tired--open-key' names a key: the branch beside the path.  One
 path can print below two extra rows, and each of them expands on its
 own, so the branch names the printed place and the path names the
 directory that fills it.")
@@ -1199,7 +1202,7 @@ so a listing that the disk did not change reprints nothing.")
 
 (defvar-local tired--expanded nil
   "Hash set of the files whose sections the listing shows.
-Keyed by `tired--branch-key', so the sections follow the printed row
+Keyed by `tired--open-key', so the sections follow the printed row
 that opened them.  `tired--sections' keeps the parse of the path
 alone, because two copies of one file read the same bytes.")
 
@@ -1669,16 +1672,131 @@ it lists after every row that has one, in both directions."
     (and (hash-table-p tired--tables)
          (gethash directory tired--tables))))
 
-(defun tired--branch-key (branch directory)
-  "Return the state key that BRANCH gives DIRECTORY.
+;;; Branch-keyed open state
+
+(defun tired--open-table (kind)
+  "Return the open-state table for KIND."
+  (declare (side-effect-free t))
+  (pcase kind
+    ('inserted tired--inserted)
+    ('expanded tired--expanded)
+    ('folded tired--folded)
+    (_ (error "Unknown open-state kind: %s" kind))))
+
+(defun tired--open-identity (kind object)
+  "Return the identity that KIND gives OBJECT."
+  (declare (side-effect-free t))
+  (pcase kind
+    ('folded (tired--section-key object))
+    ((or 'inserted 'expanded) (tired--path-key object))
+    (_ (error "Unknown open-state kind: %s" kind))))
+
+(defun tired--open-key (kind branch object)
+  "Return the key of KIND for BRANCH and OBJECT.
 BRANCH is nil for the tree that the listing roots, or the value of
 `tired--extra-branch' for the children of one extra row.  The key
-holds the branch beside the path, because one path can print below
-two extra rows: the expansion of a directory, the sections of a file
-and the fold of a section belong to the printed row, while the entry
-table and the parsed sections belong to the path."
+holds the branch beside the identity, because one object can print
+below two extra rows: the expansion of a directory, the sections of
+a file and the fold of a section belong to the printed row, while
+the entry table and the parsed sections belong to the path."
   (declare (side-effect-free t))
-  (cons branch (tired--path-key directory)))
+  (cons branch (tired--open-identity kind object)))
+
+(defun tired--open-p (kind branch object)
+  "Return non-nil when KIND and BRANCH hold OBJECT open.
+KIND names the open-state table, and BRANCH names the printed copy."
+  (declare (side-effect-free t))
+  (let ((table (tired--open-table kind)))
+    (and (hash-table-p table)
+         (gethash (tired--open-key kind branch object) table))))
+
+(defun tired--set-open (kind object value &optional branch)
+  "Record the open state of KIND for OBJECT as VALUE.
+VALUE nil closes the state, and optional BRANCH names the printed
+copy that holds it."
+  (let ((table (tired--open-table kind)))
+    (when (hash-table-p table)
+      (let ((key (tired--open-key kind branch object)))
+        (if value
+            (puthash key t table)
+          (remhash key table))))))
+
+(defun tired--open-anywhere-p (kind object)
+  "Return non-nil when KIND holds OBJECT open below any branch.
+KIND names the open-state table."
+  (declare (side-effect-free t))
+  (let ((table (tired--open-table kind))
+        (want (tired--open-identity kind object)))
+    (and (hash-table-p table)
+         (or (gethash (cons nil want) table)
+             (catch 'tired--open
+               (maphash (lambda (key _ignore)
+                          (when (equal (cdr key) want)
+                            (throw 'tired--open t)))
+                        table)
+               nil)))))
+
+(defun tired--open-key-path (kind key)
+  "Return the path that KIND's KEY names.
+KIND names the open-state table."
+  (declare (side-effect-free t))
+  (pcase kind
+    ('folded (tired--path-key (car (cdr key))))
+    ((or 'inserted 'expanded) (tired--path-key (cdr key)))
+    (_ (error "Unknown open-state kind: %s" kind))))
+
+(defun tired--open-paths (kind)
+  "Return the paths open in KIND, once per path."
+  (declare (side-effect-free t))
+  (let ((table (tired--open-table kind))
+        (seen (make-hash-table :test #'equal))
+        (paths nil))
+    (when (hash-table-p table)
+      (maphash (lambda (key _ignore)
+                 (let ((path (tired--open-key-path kind key)))
+                   (unless (gethash path seen)
+                     (puthash path t seen)
+                     (push path paths))))
+               table))
+    (nreverse paths)))
+
+(defun tired--forget-open-key (kind key)
+  "Drop the open-state KIND entry KEY and return the path it named.
+KIND names the open-state table."
+  (let ((path (tired--open-key-path kind key))
+        (table (tired--open-table kind)))
+    (when (hash-table-p table)
+      (remhash key table))
+    path))
+
+(defun tired--forget-open (kind path branch)
+  "Drop open state of KIND at or below PATH.
+BRANCH selects one printed copy, or `:all' every copy.  Return the
+paths whose keys left the table, once per path."
+  (let* ((table (tired--open-table kind))
+         (base (tired--path-key path))
+         (prefix (file-name-as-directory base))
+         (all (eq branch :all))
+         doomed)
+    (when (hash-table-p table)
+      (maphash (lambda (key _ignore)
+                 (let ((other (tired--open-key-path kind key)))
+                   (when (and (or all (equal (car key) branch))
+                              (or (equal other base)
+                                  (string-prefix-p prefix other)))
+                     (push key doomed))))
+               table)
+      (dolist (key doomed)
+        (remhash key table)))
+    (delete-dups
+     (mapcar (lambda (key) (tired--open-key-path kind key))
+             doomed))))
+
+(defun tired--reset-open-state ()
+  "Create empty branch-keyed open-state tables in the current buffer."
+  (setq-local tired--inserted (make-hash-table :test #'equal))
+  (setq-local tired--expanded (make-hash-table :test #'equal))
+  (setq-local tired--folded (make-hash-table :test #'equal)))
 
 (defun tired--extra-branch (entry)
   "Return the branch key of the children that extra row ENTRY holds.
@@ -1696,8 +1814,7 @@ One directory answers once, however many printed copies expand it,
 because the size walks, the watches and the mode line count a
 path."
   (declare (side-effect-free t))
-  (delete-dups (mapcar #'cdr (and (hash-table-p tired--inserted)
-                                  (hash-table-keys tired--inserted)))))
+  (tired--open-paths 'inserted))
 
 (defun tired--row-branch (&optional position)
   "Return the branch that prints the row at POSITION.
@@ -1754,22 +1871,16 @@ BRANCH picks one printed copy: nil asks for the tree that the
 listing roots, and `tired--extra-branch' names the children of one
 extra row."
   (declare (side-effect-free t))
-  (and (hash-table-p tired--inserted)
-       (gethash (tired--branch-key branch directory) tired--inserted)))
+  (tired--open-p 'inserted branch directory))
+
+(defun tired--set-inserted (directory value &optional branch)
+  "Record the inserted state of DIRECTORY as VALUE below BRANCH."
+  (tired--set-open 'inserted directory value branch))
 
 (defun tired--inserted-anywhere-p (directory)
   "Return non-nil when any printed copy shows the children of DIRECTORY."
   (declare (side-effect-free t))
-  (let ((want (tired--path-key directory)))
-    (catch 'tired--inserted
-      (when (hash-table-p tired--inserted)
-        (if (gethash (cons nil want) tired--inserted)
-            (throw 'tired--inserted t)
-          (maphash (lambda (key _ignore)
-                     (when (equal (cdr key) want)
-                       (throw 'tired--inserted t)))
-                   tired--inserted)))
-      nil)))
+  (tired--open-anywhere-p 'inserted directory))
 
 (defun tired--directory-entry-p (entry)
   "Return non-nil when ENTRY can hold children.
@@ -2105,37 +2216,23 @@ found nothing."
 BRANCH nil names the tree that the listing roots, and
 `tired--extra-branch' names the children of one extra row."
   (declare (side-effect-free t))
-  (and (hash-table-p tired--expanded)
-       (gethash (tired--branch-key branch path) tired--expanded)))
+  (tired--open-p 'expanded branch path))
 
 (defun tired--set-expanded (path value &optional branch)
   "Record the expansion state of PATH as VALUE below BRANCH."
-  (when (hash-table-p tired--expanded)
-    (if value
-        (puthash (tired--branch-key branch path) t tired--expanded)
-      (remhash (tired--branch-key branch path) tired--expanded))))
+  (tired--set-open 'expanded path value branch))
 
 (defun tired--expanded-anywhere-p (path)
   "Return non-nil when any printed copy shows the sections of PATH."
   (declare (side-effect-free t))
-  (let ((want (tired--path-key path)))
-    (catch 'tired--expanded
-      (when (hash-table-p tired--expanded)
-        (if (gethash (cons nil want) tired--expanded)
-            (throw 'tired--expanded t)
-          (maphash (lambda (key _ignore)
-                     (when (equal (cdr key) want)
-                       (throw 'tired--expanded t)))
-                   tired--expanded)))
-      nil)))
+  (tired--open-anywhere-p 'expanded path))
 
 (defun tired--expanded-files ()
   "Return the files whose sections the listing shows, once per path.
 The watches and the shown stamps read a path, so two copies of one
 file cost one answer."
   (declare (side-effect-free t))
-  (delete-dups (mapcar #'cdr (and (hash-table-p tired--expanded)
-                                  (hash-table-keys tired--expanded)))))
+  (tired--open-paths 'expanded))
 
 (defun tired--section-key (section)
   "Return the identity of SECTION inside the listing.
@@ -2149,16 +2246,11 @@ same line fold together and no other row collides with them."
 BRANCH nil names the tree that the listing roots, so two copies of
 one file fold apart."
   (declare (side-effect-free t))
-  (and (hash-table-p tired--folded)
-       (gethash (cons branch (tired--section-key section)) tired--folded)))
+  (tired--open-p 'folded branch section))
 
 (defun tired--set-folded (section value &optional branch)
   "Record the fold state of SECTION as VALUE below BRANCH."
-  (when (hash-table-p tired--folded)
-    (let ((key (cons branch (tired--section-key section))))
-      (if value
-          (puthash key t tired--folded)
-        (remhash key tired--folded)))))
+  (tired--set-open 'folded section value branch))
 
 (defun tired--section-visible-p (section)
   "Return non-nil when SECTION passes the name filter."
@@ -4571,8 +4663,7 @@ keeps out still holds no row, so point stays at the first line then."
               ;; `tired--insert-directory' records the level before
               ;; it reads, so a failed read leaves a flag over no
               ;; table, and the row would print no child at all.
-              (error (remhash (tired--branch-key nil directory)
-                              tired--inserted)))))
+              (error (tired--set-inserted directory nil nil)))))
         (when inserted
           (tired--redraw)
           (tired--goto-path path)))))
@@ -5051,22 +5142,19 @@ listing roots, the value of `tired--extra-branch' one extra row, and
 `:all' every copy.  Keep the entry table of a directory that another
 copy still prints, and drop the chain results below the path, so a
 stale chain adds no watch."
-  (let* ((base (tired--path-key directory))
-         (prefix (file-name-as-directory base))
-         (all (eq branch :all))
-         doomed)
-    (maphash (lambda (key _ignore)
-               (let ((other (directory-file-name (cdr key))))
-                 (when (and (or all (equal (car key) branch))
-                            (or (equal other base)
-                                (string-prefix-p prefix other)))
-                   (push key doomed))))
-             tired--inserted)
-    (dolist (key doomed)
-      (remhash key tired--inserted)
-      (unless (tired--inserted-anywhere-p (cdr key))
-        (remhash (cdr key) tired--tables)))
+  (let ((base (tired--path-key directory)))
+    (dolist (path (tired--forget-open 'inserted directory branch))
+      (unless (tired--inserted-anywhere-p path)
+        (remhash path tired--tables)))
     (tired--forget-chains base)))
+
+(defun tired--forget-open-state (path)
+  "Drop every branch's open state at or below PATH.
+Remove inserted directories with their entry tables, expanded files
+and folded sections for PATH and its descendants."
+  (tired--forget-inserted path :all)
+  (tired--forget-open 'expanded path :all)
+  (tired--forget-open 'folded path :all))
 
 (defun tired--forget-chains (directory)
   "Drop the chain results under DIRECTORY from the collapse cache."
@@ -5162,23 +5250,15 @@ walk replaces it."
   ;; refresh of a static directory then costs one attributes read per
   ;; level instead of a directory read.
   (tired--invalidate-listing)
-  (let (gone)
-    (maphash (lambda (key _ignore)
-               (unless (gethash (cdr key) tired--tables)
-                 (push key gone)))
-             tired--inserted)
-    (dolist (key gone)
-      (tired--forget-inserted (cdr key) :all)))
-  (let (gone)
-    (maphash (lambda (key _ignore)
-               (unless (file-regular-p (cdr key))
-                 (push key gone)))
-             tired--expanded)
-    (dolist (key gone)
-      (remhash key tired--expanded)
-      (unless (tired--expanded-anywhere-p (cdr key))
+  (dolist (directory (tired--open-paths 'inserted))
+    (unless (gethash directory tired--tables)
+      (tired--forget-inserted directory :all)))
+  (dolist (path (tired--open-paths 'expanded))
+    (unless (file-regular-p path)
+      (tired--forget-open 'expanded path :all)
+      (unless (tired--expanded-anywhere-p path)
         (when (hash-table-p tired--sections)
-          (remhash (cdr key) tired--sections))))))
+          (remhash path tired--sections))))))
 
 (defun tired-refresh ()
   "Reload the listing from disk and redraw the buffer.
@@ -5419,7 +5499,7 @@ rows that name one directory expand on their own."
   (unless (file-directory-p directory)
     (user-error "Not a directory: %s" directory))
   (let ((key (tired--path-key directory)))
-    (puthash (tired--branch-key branch key) t tired--inserted)
+    (tired--set-inserted key t branch)
     (puthash key (tired--read-entries key) tired--tables)))
 
 ;;; Whole-tree expansion
@@ -5467,27 +5547,28 @@ Return its insert key, or nil when the read fails.  A failure leaves
 `tired--inserted' as it was, so the row stays collapsed and a
 refresh never retries a directory that the fill could not read."
   (let ((directory (tired-entry-path entry))
-        (key (tired--branch-key branch (tired-entry-path entry))))
+        (key (tired--open-key 'inserted branch
+                              (tired-entry-path entry))))
     (condition-case nil
         (progn
           (tired--insert-directory directory branch)
           key)
       (error
-       (remhash key tired--inserted)
+       (tired--forget-open-key 'inserted key)
        nil))))
 
 (defun tired--trial-key (row branch)
   "Return the insert key that the fill uses for ROW below BRANCH."
   (declare (side-effect-free t))
-  (tired--branch-key branch (tired-entry-path (car row))))
+  (tired--open-key 'inserted branch (tired-entry-path (car row))))
 
 (defun tired--uninsert-directory (key)
   "Take the rows of insert KEY out of the listing again.
 KEY is what `tired--trial-key' returned, so the fill undoes one
 insert without a copy of the whole table."
-  (remhash key tired--inserted)
-  (unless (tired--inserted-anywhere-p (cdr key))
-    (remhash (cdr key) tired--tables)))
+  (let ((path (tired--forget-open-key 'inserted key)))
+    (unless (tired--inserted-anywhere-p path)
+      (remhash path tired--tables))))
 
 (defun tired--listing-within-p (limit)
   "Return non-nil when the listing holds at most LIMIT rows.
@@ -5776,6 +5857,19 @@ when a file is not expanded."
     (tired--set-folded section t branch))
   (tired--redraw-at-name))
 
+(defun tired--row-open-kind (row)
+  "Return the open-state kind of ROW, or nil.
+The answer names `directory', `file' or `section' for a row that
+holds an open-state key, and nil for a row that holds none."
+  (declare (side-effect-free t))
+  (cond
+   ((tired-section-p row) 'section)
+   ((tired--directory-entry-p row) 'directory)
+   ((and (tired-entry-p row)
+         (tired-file-handler (tired-entry-path row)))
+    'file)
+   (t nil)))
+
 (defun tired--toggle-tree (entry branch)
   "Toggle the subtree of ENTRY alone below BRANCH.
 A directory row inserts or removes its children.  A file row with a
@@ -5783,16 +5877,16 @@ section handler expands or collapses its sections.  BRANCH names the
 printed copy, so a twin row keeps its own children and its own fold.
 Leave the redraw to the caller."
   (let ((path (tired-entry-path entry)))
-    (cond
-     ((tired--directory-entry-p entry)
-      (if (tired--inserted-p path branch)
-          (tired--forget-inserted path branch)
-        (tired--insert-directory path branch)))
-     ((tired-file-handler path)
-      (if (tired--expanded-p path branch)
-          (tired--collapse-path path branch)
-        (tired--expand-path path branch)))
-     (t (user-error "No subtree at point")))))
+    (pcase (tired--row-open-kind entry)
+      ('directory
+       (if (tired--inserted-p path branch)
+           (tired--forget-inserted path branch)
+         (tired--insert-directory path branch)))
+      ('file
+       (if (tired--expanded-p path branch)
+           (tired--collapse-path path branch)
+         (tired--expand-path path branch)))
+      (_ (user-error "No subtree at point")))))
 
 (defun tired-toggle-subdir ()
   "Insert, expand or fold the target rows.
@@ -5843,21 +5937,21 @@ prints, is skipped.  Return nil when no row above prints shallower."
 ROW is a directory that the listing inserted, a file that it
 expanded, or a section whose children it shows.  Signal a user
 error on a row that holds no open fold."
-  (cond
-   ((tired-section-p row)
-    (unless (tired--section-folded-p row branch)
-      (tired--set-folded row t branch)))
-   ((tired--directory-entry-p row)
-    (unless (tired--inserted-p (tired-entry-path row) branch)
-      (user-error "No inserted directory: %s"
-                  (tired-entry-path row)))
-    (tired--forget-inserted (tired-entry-path row) branch))
-   ((tired-file-handler (tired-entry-path row))
-    (unless (tired--expanded-p (tired-entry-path row) branch)
-      (user-error "%s is not expanded"
-                  (file-name-nondirectory (tired-entry-path row))))
-    (tired--set-expanded (tired-entry-path row) nil branch))
-   (t (user-error "No fold to close"))))
+  (let ((path (and (tired-entry-p row) (tired-entry-path row))))
+    (pcase (tired--row-open-kind row)
+      ('section
+       (unless (tired--section-folded-p row branch)
+         (tired--set-folded row t branch)))
+      ('directory
+       (unless (tired--inserted-p path branch)
+         (user-error "No inserted directory: %s" path))
+       (tired--forget-inserted path branch))
+      ('file
+       (unless (tired--expanded-p path branch)
+         (user-error "%s is not expanded"
+                     (file-name-nondirectory path)))
+       (tired--set-expanded path nil branch))
+      (_ (user-error "No fold to close")))))
 
 (defun tired-close-fold ()
   "Close the fold that holds the row at point and land on its row.
@@ -6791,7 +6885,7 @@ The directory contents come from `directory-files' and
   (tired--set-narrowed nil)
   (setq-local tired--hide-dotfiles tired-hide-dotfiles)
   (setq-local tired--tables (make-hash-table :test #'equal))
-  (setq-local tired--inserted (make-hash-table :test #'equal))
+  (tired--reset-open-state)
   (setq-local tired--row-branches [])
   (setq-local tired--watches nil)
   (setq-local tired--revert-timer nil)
@@ -6802,9 +6896,7 @@ The directory contents come from `directory-files' and
   (setq-local tired--expand-fits-timer nil)
   (setq-local tired--expand-fits-cut nil)
   (setq-local tired--collapse-cache (make-hash-table :test #'equal))
-  (setq-local tired--expanded (make-hash-table :test #'equal))
   (setq-local tired--sections (make-hash-table :test #'equal))
-  (setq-local tired--folded (make-hash-table :test #'equal))
   (setq-local tired--listing-stamps nil)
   (add-hook 'kill-buffer-hook #'tired--stop-watching nil t)
   (add-hook 'kill-buffer-hook #'tired--queue-forget-current nil t)

@@ -944,6 +944,24 @@ it must be a defcustom and not a plain defvar."
       (should-not (gethash "alpha.txt"
                            (gethash (tired--path-key root) tired--tables))))))
 
+(ert-deftest tired-delete-now-clears-a-folded-section ()
+  "Deleting a file drops the folds of its sections as well."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired-test--write "notes.org" "* One\n** Child\n")
+      (tired root)
+      (tired-test--goto "notes.org")
+      (tired-expand-file)
+      (tired-test--goto-section "One")
+      (tired-toggle-subdir)
+      (should (tired--section-folded-p (tired--row-at-point)))
+      (should (> (hash-table-count tired--folded) 0))
+      (tired-test--goto "notes.org")
+      (tired-delete-now)
+      (should (zerop (hash-table-count tired--folded)))
+      (should-not (tired--expanded-anywhere-p
+                   (expand-file-name "notes.org" root))))))
+
 (ert-deftest tired-delete-now-drops-an-inserted-directory-table ()
   "Deleting an inserted directory drops its table and its rows."
   (tired-test--with-fixture
