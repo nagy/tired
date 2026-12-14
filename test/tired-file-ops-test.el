@@ -794,12 +794,43 @@ the disk."
       (should-error (tired--apply-to-targets "Ignored" nil #'ignore)
                     :type 'user-error)
       (should-error (tired-delete) :type 'user-error)
+      (let ((tired-delete-delay 3))
+        (should-error (tired-delete) :type 'user-error))
       (should-error (tired-rename "other.txt") :type 'user-error)
+      (should-error (tired-mkdir (expand-file-name "fresh" root))
+                    :type 'user-error)
+      (should-error (tired-touch (expand-file-name "fresh.txt" root))
+                    :type 'user-error)
+      (should-error (tired-do-shell-command "touch fresh2.txt")
+                    :type 'user-error)
       (should (file-regular-p (expand-file-name "alpha.txt" root)))
+      (should-not (file-exists-p (expand-file-name "fresh" root)))
+      (should-not (file-exists-p (expand-file-name "fresh.txt" root)))
+      (should-not (file-exists-p (expand-file-name "fresh2.txt" root)))
+      (should-not tired--flagged-deletion)
       (tired-abort-edits)
       (tired-test--goto "alpha.txt")
       (tired-delete)
       (should-not (file-exists-p (expand-file-name "alpha.txt" root))))))
+
+(ert-deftest tired-undo-and-redo-refuse-while-names-are-editable ()
+  "Undo and redo leave both their stacks alone during a name edit."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (tired-touch (expand-file-name "fresh.txt" root))
+      (should (= 1 (length tired--undo-actions)))
+      (tired-edit-names)
+      (should-error (tired-undo) :type 'user-error)
+      (should (= 1 (length tired--undo-actions)))
+      (should (file-regular-p (expand-file-name "fresh.txt" root)))
+      (tired-abort-edits)
+      (tired-undo)
+      (should (= 1 (length tired--redo-actions)))
+      (tired-edit-names)
+      (should-error (tired-redo) :type 'user-error)
+      (should (= 1 (length tired--redo-actions)))
+      (should-not (file-exists-p (expand-file-name "fresh.txt" root))))))
 
 (ert-deftest tired-copy-and-move-ask-for-a-destination ()
   "Copy and move ask in the minibuffer when the dwim rule finds no target.
@@ -1377,7 +1408,25 @@ The command prints one line that names the failed path."
         (should (file-directory-p path))
         (should (member "fresh/nested" (tired-test--names)))
         (tired-undo)
-        (should-not (file-exists-p (expand-file-name "fresh" root)))))))
+        (should-not (file-exists-p (expand-file-name "fresh" root)))
+        (should-not (member "fresh/nested" (tired-test--names)))))))
+
+(ert-deftest tired-mkdir-undo-keeps-a-parent-that-holds-a-dotfile ()
+  "Undo leaves a created parent that holds a dotfile, and keeps redo."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (let* ((parent (expand-file-name "fresh" root))
+             (path (expand-file-name "fresh/nested" root)))
+        (tired-mkdir path)
+        (with-temp-file (expand-file-name ".hidden" parent)
+          (insert "h"))
+        (tired-undo)
+        (should (file-directory-p parent))
+        (should (file-regular-p (expand-file-name ".hidden" parent)))
+        (should tired--redo-actions)
+        (tired-redo)
+        (should (file-directory-p path))))))
 
 (ert-deftest tired-mkdir-rejects-an-existing-path ()
   "Mkdir refuses a path that already exists."
@@ -1398,6 +1447,7 @@ The command prints one line that names the failed path."
         (should (equal (tired-test--contents path) ""))
         (should (member "fresh.txt" (tired-test--names)))
         (tired-undo)
+        (should-not (member "fresh.txt" (tired-test--names)))
         (should-not (file-exists-p path))))))
 
 (ert-deftest tired-touch-keeps-the-bytes-of-an-existing-file ()
@@ -1469,7 +1519,9 @@ The command prints one line that names the failed path."
         (tired-undo)
         (should (time-equal-p
                  (file-attribute-modification-time (file-attributes path))
-                 past))))))
+                 past))
+        (should (= (tired-entry-mtime (tired-test--entry "alpha.txt"))
+                   (float-time past)))))))
 
 (ert-deftest tired-delete-hands-undo-to-the-hook ()
   "A non-nil `tired-undo-push-functions' takes the action."

@@ -288,13 +288,20 @@ number of paths that moved, or nil when the verb reports none."
                       (if (= count 1) "entry" "entries"))
             "")))
 
+(defun tired--refuse-name-edit ()
+  "Signal a user error while a name edit holds the buffer text."
+  (when tired--name-edit
+    (user-error "Commit or abort the name edit first")))
+
 (defun tired-undo ()
   "Undo the last file operation of this session.
 Print one line that names the action and the number of paths that
 moved back.  `tired-redo' reverses that undo.  When
 `tired-undo-push-functions' is non-nil, the hook owns the action,
-so the command signals a user error then."
+so the command signals a user error then.  The command also signals
+a user error while a name edit holds the buffer text."
   (interactive)
+  (tired--refuse-name-edit)
   (let ((action (pop tired--undo-actions)))
     (unless action
       (user-error "Nothing for Tired to undo"))
@@ -311,6 +318,7 @@ command changes paths, so it signals the same error while
 `tired-undo-push-functions' owns the actions: the hook keeps no
 redo function."
   (interactive)
+  (tired--refuse-name-edit)
   (when tired-undo-push-functions
     (user-error "`tired-undo-push-functions' owns the actions"))
   (let ((action (pop tired--redo-actions)))
@@ -456,8 +464,7 @@ buffers that the changed paths touch, because the destination may
 belong to another window.  A name edit holds the buffer text, so the
 command signals a user error there, because its redraw would draw
 nothing."
-  (when tired--name-edit
-    (user-error "Commit or abort the name edit first"))
+  (tired--refuse-name-edit)
   (let ((paths (or paths (mapcar #'tired-entry-path (tired--targets)))))
     (unless paths
       (user-error "No entry at point"))
@@ -1332,6 +1339,7 @@ deletion, so a run of flagged rows takes one key per row and point
 never rests on a row that the countdown removes.  A delete at once
 leaves the move to `tired--apply-to-targets'."
   (interactive)
+  (tired--refuse-name-edit)
   (if (and (numberp tired-delete-delay) (> tired-delete-delay 0))
       (progn
         (tired--flag-deletion (mapcar #'tired-entry-path (tired--targets)))
@@ -1345,7 +1353,10 @@ point, so a deep row never buries it in that subtree.  The command
 asks no confirmation.  A later `tired-undo' removes the new directory
 and the parents that it created."
   (interactive
-   (list (read-file-name "Create directory: " tired--directory nil nil)))
+   (progn
+     (tired--refuse-name-edit)
+     (list (read-file-name "Create directory: " tired--directory nil nil))))
+  (tired--refuse-name-edit)
   (let* ((path (tired--path-key directory))
          (parent (file-name-directory path))
          (missing nil)
@@ -1365,9 +1376,11 @@ and the parents that it created."
            (setq removed 1))
          (dolist (dir (reverse missing))
            (when (and (file-directory-p dir)
-                      (null (directory-files dir nil "\\`[^.]")))
+                      (let ((read (tired--directory-read dir)))
+                        (and (cdr read) (null (car read)))))
              (delete-directory dir)
              (setq removed (1+ removed))))
+         (tired--refresh-buffers)
          removed))
      (lambda ()
        (let ((made 0))
@@ -1390,7 +1403,10 @@ every byte, and a symbolic link takes the time of its target, as
 `touch' does.  A later `tired-undo' removes a created file, or puts
 the earlier modification time back."
   (interactive
-   (list (read-file-name "Create empty file: " tired--directory nil nil)))
+   (progn
+     (tired--refuse-name-edit)
+     (list (read-file-name "Create empty file: " tired--directory nil nil))))
+  (tired--refuse-name-edit)
   (let* ((path (expand-file-name file))
          (exists (tired--path-exists-p path))
          (mtime (and exists
@@ -1412,18 +1428,31 @@ the earlier modification time back."
     (tired--push-undo
      (format "touch %s" (abbreviate-file-name path))
      (lambda ()
-       (cond ((not exists)
-              (setq slots (tired--parking-slot path slots))
-              (if (tired--move-path path (cdr (assoc path slots))) 1 0))
-             (mtime
-              (if (ignore-errors (set-file-times path mtime) t) 1 0))))
+       (let ((moved (cond ((not exists)
+                           (setq slots (tired--parking-slot path slots))
+                           (if (tired--move-path path
+                                                 (cdr (assoc path slots)))
+                               1
+                             0))
+                          (mtime
+                           (if (ignore-errors (set-file-times path mtime) t)
+                               1
+                             0)))))
+         (tired--refresh-buffers)
+         moved))
      (lambda ()
-       (cond ((not exists)
-              (if (and slots (tired--move-path (cdr (assoc path slots)) path))
-                  1
-                0))
-             (mtime
-              (if (ignore-errors (set-file-times path nil) t) 1 0)))))
+       (let ((moved (cond ((not exists)
+                           (if (and slots
+                                    (tired--move-path
+                                     (cdr (assoc path slots)) path))
+                               1
+                             0))
+                          (mtime
+                           (if (ignore-errors (set-file-times path nil) t)
+                               1
+                             0)))))
+         (tired--refresh-buffers)
+         moved)))
     (tired-refresh)
     (message "%s %s" (if exists "Touched" "Created")
              (abbreviate-file-name path))))
@@ -1669,12 +1698,15 @@ The shell owns the result, so `tired-undo' cannot reverse this
 command.  The command clears the selection and the region, like
 every other command that acts on targets."
   (interactive
-   (let ((targets (tired--selection-targets)))
-     (unless targets
-       (user-error "No entry at point"))
-     (list (read-shell-command
-            (format "! on %s: " (tired--shell-target-label targets))
-            nil 'tired-shell-command-history))))
+   (progn
+     (tired--refuse-name-edit)
+     (let ((targets (tired--selection-targets)))
+       (unless targets
+         (user-error "No entry at point"))
+       (list (read-shell-command
+              (format "! on %s: " (tired--shell-target-label targets))
+              nil 'tired-shell-command-history)))))
+  (tired--refuse-name-edit)
   (let ((targets (tired--targets)))
     (unless targets
       (user-error "No entry at point"))
