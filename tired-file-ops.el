@@ -1453,20 +1453,68 @@ with group 2 alone, so a shell can read it untouched."
   (concat "\\(?1:\\`\\|[ \t]\\)\\(?2:[*?]\\)\\(?3:[ \t]\\|\\'\\)"
           "\\|\\(?1:\\)\\(?2:`\\?`\\)\\(?3:\\)"))
 
+(defun tired--shell-inside-quotes-p (string position)
+  "Return non-nil when STRING at POSITION lies inside shell quotes.
+Single and double quotes count, and a command substitution inside
+quotes tracks its own quote state until its closing parenthesis.  A
+backslash escapes the next character outside single quotes,
+including a quote that would otherwise open or close a quote."
+  (declare (pure t) (side-effect-free t))
+  (let ((index 0)
+        (quote nil)
+        (stack nil))
+    (while (< index position)
+      (let ((char (aref string index))
+            (next (and (< (1+ index) (length string))
+                       (aref string (1+ index)))))
+        (cond
+         ((eq quote 'single)
+          (when (eq char ?\')
+            (setq quote nil))
+          (setq index (1+ index)))
+         ((eq quote 'double)
+          (cond
+           ((eq char ?\\) (setq index (+ index 2)))
+           ((and (eq char ?$) (eq next ?\())
+            (push quote stack)
+            (setq quote nil
+                  index (+ index 2)))
+           ((eq char ?\") (setq quote nil)
+            (setq index (1+ index)))
+           (t (setq index (1+ index)))))
+         (t
+          (cond
+           ((eq char ?\\) (setq index (+ index 2)))
+           ((eq char ?\') (setq quote 'single)
+            (setq index (1+ index)))
+           ((eq char ?\") (setq quote 'double)
+            (setq index (1+ index)))
+           ((and (eq char ?$) (eq next ?\())
+            (push quote stack)
+            (setq index (+ index 2)))
+           ((and (eq char ?\)) stack)
+            (setq quote (pop stack)
+                  index (1+ index)))
+           (t (setq index (1+ index))))))))
+    (and quote t)))
+
 (defun tired--shell-marks (string)
   "Return the substitution marks of STRING as a list of strings.
 A mark is `*', `?' or a `?' that backquote signs wrap, where
-whitespace isolates it, at the start or the end of STRING.  The
-scan resumes at the end of the mark, so the trailing whitespace of
-one match serves as the leading whitespace of the next, and one
-space between two marks hides neither.  A resume at the end of the
-whole match would consume that space once and leave the second mark
-in place."
+whitespace isolates it, at the start or the end of STRING.  A mark
+inside single or double quotes stays for the shell.  The scan
+resumes at the end of the mark, so the trailing whitespace of one
+match serves as the leading whitespace of the next, and one space
+between two marks hides neither.  A resume at the end of the whole
+match would consume that space once and leave the second mark in
+place."
   (let ((regexp (tired--shell-regexp))
         (start 0)
         (marks nil))
     (while (string-match regexp string start)
-      (push (match-string 2 string) marks)
+      (let ((mark-start (match-beginning 2)))
+        (unless (tired--shell-inside-quotes-p string mark-start)
+          (push (match-string 2 string) marks)))
       (setq start (match-end 2)))
     (nreverse marks)))
 
@@ -1492,15 +1540,21 @@ matches either mark."
 (defun tired--shell-fill-marks (command text)
   "Return COMMAND with every substitution mark replaced by TEXT.
 TEXT goes in as it stands, so a caller quotes a file name first.
-The scan continues after each mark, so two marks that one space
+A mark inside single or double quotes stays for the shell.  The
+scan continues after each mark, so two marks that one space
 separates both fill, and a mark inside TEXT stays."
   (let ((regexp (tired--shell-regexp))
+        (search 0)
         (start 0)
         (parts nil))
-    (while (string-match regexp command start)
-      (push (substring command start (match-beginning 2)) parts)
-      (push text parts)
-      (setq start (match-end 2)))
+    (while (string-match regexp command search)
+      (let ((mark-start (match-beginning 2))
+            (mark-end (match-end 2)))
+        (unless (tired--shell-inside-quotes-p command mark-start)
+          (push (substring command start mark-start) parts)
+          (push text parts)
+          (setq start mark-end))
+        (setq search mark-end)))
     (push (substring command start) parts)
     (apply #'concat (nreverse parts))))
 

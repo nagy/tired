@@ -616,7 +616,8 @@ it once per file:
 #+end_src
 
 A mark that whitespace does not isolate reaches the shell unchanged,
-so a glob pattern stays a glob pattern.  Tired asks one question
+so a glob pattern stays a glob pattern.  A mark inside single or
+double quotes also stays for the shell.  Tired asks one question
 before it runs such a command, because a user sometimes means a
 substitution there.  Set =tired-confirm-shell-command= to nil to skip
 that question:

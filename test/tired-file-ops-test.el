@@ -1869,6 +1869,43 @@ needs no `M-x' visit."
     (should (equal (car (tired-test--shell-run "wc"))
                    '("wc sub/inner.txt")))))
 
+(ert-deftest tired-shell-marks-skip-quotes-in-command-substitution ()
+  "A quote inside `$()` does not close the surrounding double quote."
+  (should (equal (tired-test--shell-mark-fills
+                  "echo \"$(echo \" ? \")\" ?" "F")
+                 "echo \"$(echo \" ? \")\" F")))
+
+(ert-deftest tired-shell-marks-stay-inside-single-and-double-quotes ()
+  "A mark inside shell quotes reaches the shell untouched."
+  (should (equal (tired-test--shell-mark-fills "echo \" ? \" ?" "F")
+                 "echo \" ? \" F"))
+  (should (equal (tired-test--shell-mark-fills "echo ' ? ' ?" "F")
+                 "echo ' ? ' F")))
+
+(ert-deftest tired-do-shell-command-keeps-a-quoted-mark-for-the-shell ()
+  "A quoted mark stays quoted and the target name is appended safely."
+  (tired-test--with-fixture
+    (with-temp-file (expand-file-name "a b.txt" root) (insert "x"))
+    (tired root)
+    (tired-test--goto "a b.txt")
+    (let ((asked nil))
+      (cl-letf (((symbol-function 'y-or-n-p)
+                 (lambda (&rest _) (setq asked t) t)))
+        (let ((result (tired-test--shell-run "echo \" ? \"")))
+          (should asked)
+          (should (equal (car result)
+                         '("echo \" ? \" a\\ b.txt"))))))))
+
+(ert-deftest tired-do-shell-command-quotes-a-newline-file-name ()
+  "A quoted mark does not let a newline file name escape the quote."
+  (tired-test--with-fixture
+    (let ((tired--directory root)
+          (path (expand-file-name "x\nid\n" root)))
+      (should (equal (tired--shell-command-line "echo ' ? '" (list path)
+                                                nil nil)
+                     (concat "echo ' ? ' "
+                             (shell-quote-argument "x\nid\n")))))))
+
 (ert-deftest tired-shell-marks-fill-every-isolated-mark ()
   "Two marks that one space separates both take the file name."
   (should (equal (tired-test--shell-mark-fills "mv * *" "F") "mv F F"))
