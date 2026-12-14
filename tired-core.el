@@ -98,10 +98,18 @@
 ;;   row prints no depth and is skipped.  The command closes that row
 ;;   through `tired--close-fold' and lands on it by key and rank, so a
 ;;   repeated call climbs one level outward.  See `docs/adr/0050'.
+;; - `tired--listing-read-set' derives the paths that the listing
+;;   reads once: the shown directory, each inserted directory, each
+;;   expanded file and each collapsed chain level.  `tired--shown-stamps',
+;;   `tired--watch-paths', `tired--read-tables' and
+;;   `tired--listing-affected-p' consume that read set, so a new read
+;;   path reaches every consumer together.  The root key is the
+;;   `tired--path-key' spelling everywhere.  `tired--invalidate-listing'
+;;   owns the side effects that a reload and a delete refresh share.
 ;; - `tired-refresh' compares `tired--shown-stamps' with
 ;;   `tired--listing-stamps' first, so a listing that keeps every stamp
 ;;   reads no directory.  A path whose change reaches a printed row
-;;   belongs in `tired--shown-stamps': the shown directory, each
+;;   belongs in `tired--listing-read-set': the shown directory, each
 ;;   inserted directory, each chain level and each expanded file.  A
 ;;   stamp of a directory moves alone with a child that arrives or
 ;;   leaves, so a write to an existing file keeps it.  A refresh that
@@ -1257,7 +1265,9 @@ The table maps file names to `tired-entry' structs.  One
 `file-remote-p' call answers the network state of every row of the
 directory, so a redraw asks no second time per row."
   (let ((table (make-hash-table :test #'equal))
-        (remote (if (file-remote-p directory) t 'local)))
+        (remote (if (file-remote-p (file-name-as-directory directory))
+                    t
+                  'local)))
     (dolist (pair (directory-files-and-attributes directory nil nil t))
       (let ((name (car pair)))
         (unless (member name '("." ".."))
@@ -1313,6 +1323,14 @@ rename to: a name of `~' stays a name here, while
 `tired--name-target' deliberately leaves `expand-file-name' out."
   (declare (side-effect-free t))
   (directory-file-name (expand-file-name path)))
+
+(defun tired--path-under-p (path parent)
+  "Return non-nil when PATH is PARENT or lies below it."
+  (declare (side-effect-free t))
+  (let ((path (tired--path-key path))
+        (parent (tired--path-key parent)))
+    (or (equal path parent)
+        (string-prefix-p (file-name-as-directory parent) path))))
 
 (defun tired--in-narrow-p (entry)
   "Return non-nil when ENTRY is inside the narrow snapshot."
@@ -1806,38 +1824,73 @@ size of its name list, so the pair detects a chain that broke."
       (cons (float-time (file-attribute-modification-time attributes))
             (file-attribute-size attributes)))))
 
+(cl-defstruct (tired--read-set (:constructor tired--read-set-create))
+  "One derivation of the paths that the current listing reads.
+ROOT holds the shown directory key, or nil.  INSERTED, EXPANDED and
+CHAINS hold the directory keys of inserted directories, the file
+keys of expanded files and the directory keys that collapsed chains
+read.  Every key is a `tired--path-key' value, so one file has one
+identity across all four consumers."
+  root
+  inserted
+  expanded
+  chains)
+
+(defun tired--listing-read-set ()
+  "Return the read set of the current listing.
+The set names the shown directory, every inserted directory, every
+expanded file and every level of every collapsed chain.  Stamps,
+watches and affected-buffer checks read this one answer, so a new
+read path reaches every consumer together."
+  (declare (side-effect-free t))
+  (tired--read-set-create
+   :root (and tired--directory (tired--path-key tired--directory))
+   :inserted (tired--inserted-directories)
+   :expanded (tired--expanded-files)
+   :chains (tired--chain-paths)))
+
+(defun tired--read-set-paths (read-set)
+  "Return every path key in READ-SET, once, sorted by name."
+  (declare (side-effect-free t))
+  (let ((seen (make-hash-table :test #'equal))
+        (paths nil))
+    (cl-flet ((add (path)
+                (when (and path (not (gethash path seen)))
+                  (puthash path t seen)
+                  (push path paths))))
+      (add (tired--read-set-root read-set))
+      (dolist (path (tired--read-set-inserted read-set))
+        (add path))
+      (dolist (path (tired--read-set-expanded read-set))
+        (add path))
+      (dolist (path (tired--read-set-chains read-set))
+        (add path)))
+    (sort paths #'string<)))
+
+(defun tired--read-set-directories (read-set)
+  "Return the directories whose entry tables READ-SET reads.
+The shown directory comes first, then the inserted directories."
+  (declare (side-effect-free t))
+  (let ((seen (make-hash-table :test #'equal))
+        (directories nil))
+    (cl-flet ((add (directory)
+                (when (and directory (not (gethash directory seen)))
+                  (puthash directory t seen)
+                  (push directory directories))))
+      (add (tired--read-set-root read-set))
+      (dolist (directory (tired--read-set-inserted read-set))
+        (add directory)))
+    (nreverse directories)))
+
 (defun tired--shown-stamps ()
   "Return the stamp of every path that the listing reads.
 The value is an alist of `(PATH . STAMP)', sorted by path, and it
 covers the shown directory, every inserted directory, every level of
 every collapsed chain and every expanded file."
   (declare (side-effect-free t))
-  (let (stamps)
-    (when tired--directory
-      (push (cons tired--directory
-                  (tired--directory-stamp tired--directory))
-            stamps))
-    ;; A collapsed chain hides the levels below its directory row, so a
-    ;; new child deep in the chain changes no directory that the tables
-    ;; hold.  Stamp every level that a chain walk read.
-    (when (hash-table-p tired--collapse-cache)
-      (maphash (lambda (_directory chain)
-                 (when (tired--chain-leaf chain)
-                   (dolist (visited (tired--chain-visited chain))
-                     (push (cons visited
-                                 (tired--directory-stamp visited))
-                           stamps))))
-               tired--collapse-cache))
-    (when (hash-table-p tired--tables)
-      (maphash (lambda (directory _table)
-                 (push (cons directory
-                             (tired--directory-stamp directory))
-                       stamps))
-               tired--tables))
-    (dolist (path (tired--expanded-files))
-      (push (cons path (tired--directory-stamp path)) stamps))
-    (sort (delete-dups stamps)
-          (lambda (a b) (string< (car a) (car b))))))
+  (mapcar (lambda (path)
+            (cons path (tired--directory-stamp path)))
+          (tired--read-set-paths (tired--listing-read-set))))
 
 (defun tired--listing-changed-p ()
   "Return non-nil when a path that the listing reads did change.
@@ -4645,10 +4698,25 @@ list, and so does every directory that a collapsed chain skips,
 because a new sibling there breaks the collapse.  Every expanded
 file joins as well, because a directory watch does not report an
 edit to a file inside that directory."
-  (append (list (tired--path-key tired--directory))
-          (tired--inserted-directories)
-          (tired--expanded-files)
-          (tired--chain-paths)))
+  (tired--read-set-paths (tired--listing-read-set)))
+
+(defun tired--listing-affected-p (paths)
+  "Return non-nil when the current listing reads one of PATHS.
+A listing reads its root, its inserted directories, its expanded
+files and the levels of its collapsed chains.  A changed path
+affects the listing when that set holds the parent directory of the
+path, the path itself, or a directory below it."
+  (let ((reads (tired--read-set-paths (tired--listing-read-set))))
+    (cl-some
+     (lambda (path)
+       (let ((key (tired--path-key path))
+             (parent (tired--path-key
+                      (file-name-directory (directory-file-name path)))))
+         (cl-some (lambda (read)
+                    (or (equal read parent)
+                        (tired--path-under-p read key)))
+                  reads)))
+     paths)))
 
 (defun tired--stop-watching ()
   "Cancel the debounce timer and remove every file notification watch."
@@ -5024,11 +5092,8 @@ here, so the refresh prints an empty listing instead of raising
 `file-missing' from a timer."
   (declare (side-effect-free t))
   (let ((tables (make-hash-table :test #'equal)))
-    (when (file-directory-p tired--directory)
-      (puthash (directory-file-name tired--directory)
-               (tired--read-entries tired--directory)
-               tables))
-    (dolist (directory (tired--inserted-directories))
+    (dolist (directory (tired--read-set-directories
+                        (tired--listing-read-set)))
       (when (file-directory-p directory)
         (puthash directory (tired--read-entries directory) tables)))
     tables))
@@ -5065,6 +5130,23 @@ A nil FIRST or SECOND counts as different."
                   first)
          t)))
 
+(defun tired--invalidate-listing ()
+  "Drop cached state that a fresh read of the listing invalidates.
+Bump the collapse generation, drop stale size walks, prune expired
+size totals, force the shown sizes and prune element counts.  A
+reload or a delete commits its entry changes around this call, so
+both paths share the same invalidation side effects."
+  (setq tired--collapse-generation (1+ tired--collapse-generation))
+  (tired--size-drop-stale tired--directory)
+  (tired--size-cache-prune)
+  ;; The refresh reads the disk, so a young total can hide a file that
+  ;; arrived after its walk.  Keep the total on screen and queue a new
+  ;; walk, so no size cell empties and no ignored face outlives the
+  ;; refresh that should clear it.
+  (setq tired--size-forced (float-time))
+  (when tired--elements-prune-function
+    (funcall tired--elements-prune-function)))
+
 (defun tired--reload-tables (&optional tables)
   "Read the root directory and every inserted directory.
 TABLES carries a value that `tired--read-tables' already returned,
@@ -5079,16 +5161,7 @@ walk replaces it."
   ;; redraw check the stamp of every directory that they walked.  A
   ;; refresh of a static directory then costs one attributes read per
   ;; level instead of a directory read.
-  (setq tired--collapse-generation (1+ tired--collapse-generation))
-  (tired--size-drop-stale tired--directory)
-  (tired--size-cache-prune)
-  ;; The refresh reads the disk, so a young total can hide a file that
-  ;; arrived after its walk.  Keep the total on screen and queue a new
-  ;; walk, so no size cell empties and no ignored face outlives the
-  ;; refresh that should clear it.
-  (setq tired--size-forced (float-time))
-  (when tired--elements-prune-function
-    (funcall tired--elements-prune-function))
+  (tired--invalidate-listing)
   (let (gone)
     (maphash (lambda (key _ignore)
                (unless (gethash (cdr key) tired--tables)

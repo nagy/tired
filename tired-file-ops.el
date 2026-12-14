@@ -38,10 +38,10 @@
 ;;   buffer from the successful paths alone, as a delete does.
 ;; - `tired--refresh-buffers' takes the changed paths and refreshes only
 ;;   a buffer that reads one of them, its parent directory or a
-;;   directory below it.  `tired--buffer-affected-p' asks
-;;   `tired--watch-paths', so an unrelated listing costs nothing and a
-;;   copy still reaches the destination window.  A nil path list keeps
-;;   the all-buffer refresh for undo and redo.
+;;   directory below it.  `tired--listing-affected-p' reads the core
+;;   read set, so an unrelated listing costs nothing and a copy still
+;;   reaches the destination window.  A nil path list keeps the
+;;   all-buffer refresh for undo and redo.
 ;; - A command prints exactly one line through `message` and no
 ;;   `display-warning' beside it.  `tired--report-operation' builds it
 ;;   for copy, move, delete and commit.
@@ -333,34 +333,6 @@ first failed path."
                      (length failures)
                      (abbreviate-file-name (car (car failures)))))))
 
-(defun tired--path-under-p (path parent)
-  "Return non-nil when PATH is PARENT or lies below it."
-  (declare (side-effect-free t))
-  (let ((path (tired--path-key path))
-        (parent (tired--path-key parent)))
-    (or (equal path parent)
-        (string-prefix-p (file-name-as-directory parent) path))))
-
-(defun tired--buffer-affected-p (paths)
-  "Return non-nil when the current listing reads one of PATHS.
-A listing reads its root, its inserted directories, its expanded
-files and the levels of its collapsed chains, which
-`tired--watch-paths' lists.  A changed path affects the listing when
-that set holds the parent directory of the path, the path itself, or
-a directory below it."
-  (let ((reads (tired--watch-paths)))
-    (cl-some
-     (lambda (path)
-       (let ((key (tired--path-key path))
-             (parent (tired--path-key
-                      (file-name-directory (directory-file-name path)))))
-         (cl-some (lambda (read)
-                    (let ((read (tired--path-key read)))
-                      (or (equal read parent)
-                          (tired--path-under-p read key))))
-                  reads)))
-     paths)))
-
 (defun tired--refresh-buffers (&optional skip paths)
   "Refresh every live Tired buffer, except SKIP.
 PATHS nil refreshes every buffer.  Otherwise refresh only a buffer
@@ -373,7 +345,7 @@ that the caller refreshed itself, as `tired--apply-to-targets' does."
         (when (and (derived-mode-p 'tired-mode)
                    tired--directory
                    (or (null paths)
-                       (tired--buffer-affected-p paths)))
+                       (tired--listing-affected-p paths)))
           (ignore-errors (tired-refresh)))))))
 
 (defun tired--rename-file-buffer (path target)
@@ -1286,12 +1258,7 @@ that the paths touch."
   (when paths
     (dolist (path paths)
       (tired--forget-deleted-path path))
-    (setq tired--collapse-generation (1+ tired--collapse-generation))
-    (tired--size-drop-stale tired--directory)
-    (tired--size-cache-prune)
-    (setq tired--size-forced (float-time))
-    (when tired--elements-prune-function
-      (funcall tired--elements-prune-function))
+    (tired--invalidate-listing)
     (tired--refresh-redraw)))
 
 (defun tired--delete-targets (&optional paths keep-selection)

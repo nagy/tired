@@ -1340,7 +1340,7 @@ refresh of the directory that came back fills the rows again."
                 (tired--auto-revert-now buffer)))
             (with-current-buffer buffer
               (should-not (tired-test--names))
-              (should (equal (list (cons root nil))
+              (should (equal (list (cons (tired--path-key root) nil))
                              (tired--shown-stamps)))))
         (when (file-directory-p moved)
           (rename-file moved (directory-file-name root))))
@@ -4790,6 +4790,31 @@ bytes they add agree."
                      (sort (list (directory-file-name root)
                                  (expand-file-name "sub" root)
                                  (expand-file-name "sub/deep" root))
+                           #'string<))))))
+
+(ert-deftest tired-read-set-feeds-stamps-watches-and-tables ()
+  "Stamps, watches and entry reads share one listing read set.
+The root key holds the path-key spelling, so a consumer never sees a
+trailing slash beside a plain key."
+  (tired-test--with-fixture
+    (tired-test--write "notes.org" "* Intro\n")
+    (tired root)
+    (tired-test--goto "sub")
+    (tired-insert-subdir)
+    (tired-test--goto "notes.org")
+    (tired-toggle-subdir)
+    (let ((paths (tired--watch-paths))
+          (tables (tired--read-tables))
+          (sub (expand-file-name "sub" root))
+          (notes (expand-file-name "notes.org" root)))
+      (should (equal paths (mapcar #'car (tired--shown-stamps))))
+      (should (member (tired--path-key root) paths))
+      (should-not (member root paths))
+      (should (member sub paths))
+      (should (member notes paths))
+      (should (tired--listing-affected-p (list notes)))
+      (should (equal (sort (hash-table-keys tables) #'string<)
+                     (sort (list (tired--path-key root) sub)
                            #'string<))))))
 
 (ert-deftest tired-sync-watches-adds-and-removes ()

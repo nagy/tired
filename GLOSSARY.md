@@ -204,6 +204,13 @@ every stamp still compares its entry tables, and a listing whose
 entries match reprints nothing.
 _Avoid_: Refresh stamp, snapshot stamp
 
+**Listing read set**:
+The paths whose changes can reach a printed row: the shown directory,
+each inserted directory, each expanded file and each level of a
+collapsed chain.  `tired--listing-read-set` derives it once for stamps,
+watches, table reads and affected-buffer checks.
+_Avoid_: Watch list, refresh set, stamp set
+
 **Empty directory**:
 A directory whose subtree holds no byte.  Its name row takes
 `tired-ignored-face', and the slash follows the name.

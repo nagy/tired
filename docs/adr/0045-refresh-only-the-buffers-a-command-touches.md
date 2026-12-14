@@ -1,5 +1,9 @@
 # Refresh only the buffers that a command touches
 
+Status: the read-path consequence is superseded by
+[ADR 0051](0051-derive-the-listing-read-set-once.md).  Targeted
+refresh by changed path still stands.
+
 `tired--apply-to-targets` refreshed every live Tired buffer after a
 copy, a move or a deletion.  The intent was immediate consistency:
 the destination window of a dwim copy must show the new entry
