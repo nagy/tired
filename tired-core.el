@@ -1278,6 +1278,13 @@ directory, so a redraw asks no second time per row."
                    table))))
     table))
 
+(defun tired--path-in-directory (directory name)
+  "Return the path that DIRECTORY joins to NAME, keeping a tilde a name.
+NAME is one path component, so it never reaches `expand-file-name'
+alone: that reads a leading tilde as the home directory."
+  (declare (side-effect-free t))
+  (expand-file-name (concat (file-name-as-directory directory) name)))
+
 (defun tired--make-entry (directory name &optional attributes remote)
   "Return the `tired-entry' that DIRECTORY lists as NAME.
 ATTRIBUTES defaults to the result of `file-attributes' for the file.
@@ -1285,7 +1292,7 @@ ATTRIBUTES defaults to the result of `file-attributes' for the file.
 REMOTE carries the network state that the caller read for DIRECTORY:
 the symbol `local' for a local directory, any other non-nil value for
 a remote one, and nil to ask `file-remote-p' for this row."
-  (let* ((path (expand-file-name name directory))
+  (let* ((path (tired--path-in-directory directory name))
          (attributes (or attributes (file-attributes path)))
          (type (file-attribute-type attributes))
          (remote (cond ((eq remote 'local) nil)
@@ -3072,7 +3079,7 @@ that the file never changes stores the size that the walk just read."
            ((eq t type)
             ;; A child that `tired-directory-size-exclude' names adds
             ;; no byte to this total and takes no frame of its own.
-            (let ((child (expand-file-name (car pair) directory)))
+            (let ((child (tired--path-in-directory directory (car pair))))
               (unless (tired--size-excluded-p child)
                 (push child children))))
            ((stringp type) nil)
@@ -3210,7 +3217,8 @@ batches found."
                   count (1+ count))
           (push (cons name
                       (ignore-errors
-                        (file-attributes (expand-file-name name directory))))
+                        (file-attributes
+                         (tired--path-in-directory directory name))))
                 pairs))))
     (setcar stack
             (tired--size-walk-fold

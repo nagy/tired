@@ -106,6 +106,16 @@
                          tired-trash-directory))
                        "abc"))))))
 
+(ert-deftest tired-destination-plan-keeps-a-tilde-name-in-the-directory ()
+  "A source named ~ lands under the destination directory."
+  (let* ((directory (file-name-as-directory
+                     (make-temp-file "tired-destination-" t)))
+         (path (tired--path-in-directory directory "~")))
+    (unwind-protect
+        (let ((plan (tired--destination-plan (list path) directory)))
+          (should (equal (gethash path plan) path)))
+      (delete-directory directory t))))
+
 (ert-deftest tired-copy-and-move-reject-a-shared-destination ()
   "Copy and move refuse a batch whose sources reach one destination.
 No source, no destination and no undo action changes."
@@ -916,6 +926,19 @@ it must be a defcustom and not a plain defvar."
       (should (custom-variable-p (car case)))
       (let ((type (get (car case) 'custom-type)))
         (should (eq (if (consp type) (car type) type) (cdr case)))))))
+
+(ert-deftest tired-delete-keeps-a-tilde-name-inside-the-directory ()
+  "Deleting a literal ~ file moves it into the session trash."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (with-temp-file (concat root "~") (insert "tilde"))
+      (tired root)
+      (tired-test--goto "~")
+      (tired-delete)
+      (should-not (file-exists-p (concat root "~")))
+      (should (= 1 (length (tired-test--trash-entries))))
+      (tired-undo)
+      (should (equal (tired-test--contents (concat root "~")) "tilde")))))
 
 (ert-deftest tired-delete-moves-target-to-trash ()
   "Delete removes the target from the listing and keeps it in the trash."

@@ -208,6 +208,28 @@ default `tired-file-handlers' names a void section handler.
       (should (equal "alpha.txt" (tired-entry-link link)))
       (should-not (tired-entry-dirp link)))))
 
+(ert-deftest tired-entries-keep-a-tilde-name-inside-the-directory ()
+  "A literal ~ entry keeps the path of the directory that lists it."
+  (tired-test--with-fixture
+    (with-temp-file (concat root "~") (insert "tilde"))
+    (tired root)
+    (let ((entry (tired-test--entry "~")))
+      (should (equal (tired-entry-path entry) (concat root "~")))
+      (should (= 5 (tired-entry-size entry))))))
+
+(ert-deftest tired-size-walk-keeps-a-tilde-name-inside-the-directory ()
+  "The batched size walk stats a literal ~ file in its directory."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "tilde-dir" root))
+    (with-temp-file (concat root "tilde-dir/~") (insert "12345"))
+    (let ((tired-directory-size t)
+          (tired-collapse-single-child nil)
+          (tired--size-walk-single-read-limit 1))
+      (tired root)
+      (tired-test--flush-sizes)
+      (should (= 5 (tired--directory-total
+                    (expand-file-name "tilde-dir" root)))))))
+
 (ert-deftest tired-toggle-dotfiles-hides-hidden-entries ()
   "Toggling dotfiles removes and restores hidden entries."
   (tired-test--with-fixture
@@ -2405,6 +2427,18 @@ follows reprints the buffer and the total reaches the printed row."
             (tired--queue-drop job))
           (should (= 2 attributes))
           (should (equal 9 (tired--directory-total sub))))))))
+
+(ert-deftest tired--size-walk-keeps-a-tilde-directory-inside-the-directory ()
+  "A child directory named ~ stays below the directory being walked."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "holder/~" root) t)
+    (let* ((directory (expand-file-name "holder" root))
+           (frame (tired--size-walk-frame directory))
+           (pair (cons "~" (file-attributes
+                            (expand-file-name "holder/~" root)))))
+      (should (equal (plist-get (tired--size-walk-fold frame (list pair))
+                                :names)
+                     (list (tired--path-in-directory directory "~")))))))
 
 (ert-deftest tired--size-walk-batches-a-large-directory ()
   "A directory above the single-read limit reads one batch per step.

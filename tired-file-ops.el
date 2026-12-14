@@ -222,7 +222,7 @@ per-process temporary directory otherwise."
 (defun tired--trash-name (path)
   "Return an unused name for PATH inside the trash directory."
   (let* ((name (file-name-nondirectory (directory-file-name path)))
-         (base (expand-file-name name (tired--trash-root)))
+         (base (tired--path-in-directory (tired--trash-root) name))
          (stamp (format-time-string "%Y%m%dT%H%M%S"))
          candidate)
     (while (progn
@@ -649,9 +649,10 @@ restore two sources that share a destination."
         (seen (make-hash-table :test #'equal)))
     (dolist (path paths plan)
       (let* ((target (or full-path
-                         (expand-file-name
-                          (file-name-nondirectory (directory-file-name path))
-                          directory)))
+                         (tired--path-in-directory
+                          directory
+                          (file-name-nondirectory
+                           (directory-file-name path)))))
              (key (tired--destination-key target))
              (other (gethash key seen)))
         (when other
