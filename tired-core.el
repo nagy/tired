@@ -129,11 +129,12 @@
 ;;   then reads the selection, the region and the row at point, so
 ;;   every command body reads that function.  `tired--selection-targets'
 ;;   reads the same rows and changes nothing, so a menu :active form and
-;;   an interactive spec call it.  `tired--selected-entries' walks no
-;;   row while the selection is empty, so a command on the row at point
-;;   pays nothing for the selection lookup.  A region reads point and
-;;   mark and never `region-end', because a linewise evil range ends
-;;   with the newline of the row at point.
+;;   an interactive spec call it.  `tired--selected-entries' reads the
+;;   parent tables and walks no row while the selection is empty, so a
+;;   hidden selected path stays a target and a command on the row at
+;;   point pays nothing for the selection lookup.  A region reads point
+;;   and mark and never `region-end', because a linewise evil range
+;;   ends with the newline of the row at point.
 ;; - A command that changes the selection calls `tired--set-selection'
 ;;   and then `tired--selection-changed', which repaints the rows,
 ;;   restarts the deletion countdown and updates the mode line.  No
@@ -4208,13 +4209,24 @@ reaches the user."
 (defun tired--selected-entries ()
   "Return the selected entries in display order.
 An empty selection walks no row, so a command that acts on the row
-at point pays nothing for the selection lookup."
+at point pays nothing for the selection lookup.  A hidden selected
+row joins the end of the result, because the parent tables hold it
+and falling through would act on the row at point instead."
   (when tired--selection
-    (delq nil
-          (mapcar (lambda (row)
-                    (let ((entry (car row)))
-                      (and (tired--selected-p entry) entry)))
-                  (tired--display-rows nil)))))
+    (let ((seen (make-hash-table :test #'equal))
+          entries)
+      (dolist (row (tired--display-rows nil))
+        (let ((entry (car row)))
+          (when (tired--selected-p entry)
+            (let ((path (tired-entry-path entry)))
+              (unless (gethash path seen)
+                (puthash path t seen)
+                (push entry entries))))))
+      (dolist (pair (tired--entries-for-paths tired--selection t))
+        (unless (gethash (car pair) seen)
+          (puthash (car pair) t seen)
+          (push (cdr pair) entries)))
+      (nreverse entries))))
 
 (defun tired--entry-size (entry)
   "Return the byte count that ENTRY adds to a total.
@@ -4248,18 +4260,21 @@ walk of the whole listing."
 (defun tired--selection-targets ()
   "Return the entries a command acts on.
 The transient selection comes first, then the active region, then
-the row at point.  A section row stands for the file that holds it.
-This function changes nothing, so a menu `:active' form can call it.
+the row at point.  A non-empty selection wins even when its rows
+are hidden, because falling through would act on the row at point.
+A section row stands for the file that holds it.  This function
+changes nothing, so a menu `:active' form can call it.
 `tired--targets' reads the same rows for a command."
-  (or (tired--selected-entries)
-      (tired--region-entries)
-      (let ((row (tired--row-at-point)))
-        (cond
-         ((tired-entry-p row) (list row))
-         ((tired-section-p row)
-          (let ((entry (tired--entry-for-path
-                        (tired-section-path row))))
-            (when entry (list entry))))))))
+  (if tired--selection
+      (tired--selected-entries)
+    (or (tired--region-entries)
+        (let ((row (tired--row-at-point)))
+          (cond
+           ((tired-entry-p row) (list row))
+           ((tired-section-p row)
+            (let ((entry (tired--entry-for-path
+                          (tired-section-path row))))
+              (when entry (list entry)))))))))
 
 (defun tired--targets ()
   "Return the entries a command acts on, and commit an active region.
@@ -4341,17 +4356,32 @@ a region over the headings of a file reaches that file alone."
          (entry (and table (gethash (file-name-nondirectory path) table))))
     (and entry (equal (tired-entry-path entry) path) entry)))
 
+(defun tired--collapsed-entry-for-path (path)
+  "Return the cached collapsed leaf entry for PATH, or nil."
+  (declare (side-effect-free t))
+  (when (hash-table-p tired--collapse-cache)
+    (let ((key (tired--path-key path))
+          found)
+      (maphash
+       (lambda (_directory chain)
+         (unless found
+           (when-let* ((leaf (tired--chain-leaf chain)))
+             (when (equal (tired--path-key (tired-entry-path leaf)) key)
+               (setq found leaf)))))
+       tired--collapse-cache)
+      found)))
+
 (defun tired--entries-for-paths (paths &optional all-rows)
   "Return (PATH . ENTRY) conses for PATHS, in the order of PATHS.
 A path that no row shows leaves the answer alone.  Read the table of
 the parent directory first, because it holds every entry of that
 directory whatever a filter or a narrow snapshot shows, so an
 ordinary path costs one lookup.  A collapsed chain leaf has no
-parent table, so one read of the displayed rows then answers every
-such path of the list.  ALL-ROWS keeps the rows that
-`tired-hidden-regexps', `tired-hide-dotfiles', the filter or the
-narrow snapshot hides, because a hidden row keeps its place in the
-listing model."
+parent table, so one read of the displayed rows and, with ALL-ROWS,
+the collapse cache answers every such path of the list.  ALL-ROWS
+keeps the rows that `tired-hidden-regexps', `tired-hide-dotfiles',
+the filter or the narrow snapshot hides, because a hidden row keeps
+its place in the listing model."
   (let ((entries (make-hash-table :test #'equal))
         (missing nil))
     (dolist (path paths)
@@ -4362,7 +4392,10 @@ listing model."
     (when missing
       (let ((table (tired--display-entry-table all-rows)))
         (dolist (path missing)
-          (when-let* ((entry (gethash path table)))
+          (when-let* ((entry (or (gethash path table)
+                                 (and all-rows
+                                      (tired--collapsed-entry-for-path
+                                       path)))))
             (puthash path entry entries)))))
     (delq nil
           (mapcar (lambda (path)
@@ -4377,7 +4410,8 @@ entry of that directory whatever a filter or a narrow snapshot
 shows.  A collapsed chain row shows a leaf whose levels no table
 holds, so a miss reads the displayed rows."
   (or (tired--parent-entry-for-path path)
-      (gethash path (tired--display-entry-table))))
+      (gethash path (tired--display-entry-table))
+      (tired--collapsed-entry-for-path path)))
 
 (defun tired--set-selection (paths)
   "Set the transient selection to PATHS and rebuild its lookup table.

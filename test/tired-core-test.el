@@ -4761,6 +4761,35 @@ listing, and the parent tables already hold every selected entry."
     (tired-select-toggle)
     (should (= 4 (tired--selection-size)))))
 
+(ert-deftest tired-selection-targets-keep-a-hidden-selected-row ()
+  "A hidden selected row stays the target instead of the row at point."
+  (tired-test--with-fixture
+    (tired root)
+    (tired--set-selection (list (expand-file-name "alpha.txt" root)))
+    (let ((tired-hidden-regexps '("alpha\\.txt\\'")))
+      (tired-refresh)
+      (tired-test--goto "beta.txt")
+      (should (equal (mapcar #'tired-entry-name
+                             (tired--selection-targets))
+                     '("alpha.txt"))))))
+
+(ert-deftest tired-selection-keeps-a-hidden-collapsed-chain-leaf ()
+  "A hidden collapsed chain leaf stays a selection target with a size."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "chain/a/b" root) t)
+    (tired-test--write "chain/a/b/file.txt" "abcd")
+    (tired root)
+    (let ((leaf (expand-file-name "chain/a/b/file.txt" root)))
+      (tired-test--goto "chain/a/b/file.txt")
+      (tired-select-toggle)
+      (should (equal tired--selection (list leaf)))
+      (let ((tired-hidden-regexps '("file\\.txt\\'")))
+        (tired-refresh)
+        (should (equal tired--selection (list leaf)))
+        (should (equal (mapcar #'tired-entry-name (tired--selection-targets))
+                       '("file.txt")))
+        (should (= 4 (tired--selection-size)))))))
+
 (ert-deftest tired-selection-size-counts-a-hidden-selected-row ()
   "A selected row that a hidden rule hides still adds its bytes.
 The selection keeps the path, so the number of selected rows and the
