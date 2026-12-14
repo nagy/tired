@@ -556,9 +556,11 @@ Return the number of paths that moved."
   "Move every MOVED pair forward and park TRASHED again.
 Each pair holds the destination and the source of one move, so the
 trashed pairs run first and free the destination of the entries.
-Return the number of paths that moved."
+MOVED runs child first, because a restored parent holds a restored
+child until the child moves out.  Return the number of paths that
+moved."
   (let ((restored (+ (tired--move-pairs trashed)
-                     (tired--move-pairs moved))))
+                     (tired--move-pairs (reverse moved)))))
     (tired--refresh-buffers)
     restored))
 
@@ -570,8 +572,10 @@ Return the number of paths that moved."
 
 (defun tired--redo-delete (trashed)
   "Move the original path of every TRASHED pair into the trash again.
-Return the number of paths that moved."
-  (let ((trashed-count (tired--move-pairs trashed)))
+TRASHED runs child first, because a restored parent holds a restored
+child until the child moves out.  Return the number of paths that
+moved."
+  (let ((trashed-count (tired--move-pairs (reverse trashed))))
     (tired--refresh-buffers)
     trashed-count))
 

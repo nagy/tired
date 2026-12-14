@@ -1542,6 +1542,44 @@ loses no byte."
         (should (file-regular-p destination))
         (should-not (file-exists-p (expand-file-name "alpha.txt" root)))))))
 
+(ert-deftest tired-redo-moves-a-directory-and-its-child-apart ()
+  "Redo moves a restored child out before moving its restored parent."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (let ((out (file-name-as-directory (expand-file-name "out" root))))
+        (make-directory out)
+        (tired root)
+        (tired-test--goto "sub")
+        (tired-insert-subdir)
+        (tired--set-selection
+         (list (expand-file-name "sub/inner.txt" root)
+               (expand-file-name "sub" root)))
+        (tired-move out)
+        (should (file-directory-p (expand-file-name "out/sub" root)))
+        (should (file-regular-p (expand-file-name "out/inner.txt" root)))
+        (tired-undo)
+        (should (file-regular-p (expand-file-name "sub/inner.txt" root)))
+        (tired-redo)
+        (should (file-directory-p (expand-file-name "out/sub" root)))
+        (should (file-regular-p (expand-file-name "out/inner.txt" root)))
+        (should-not (file-exists-p (expand-file-name "out/sub/inner.txt" root)))))))
+
+(ert-deftest tired-redo-deletes-a-directory-and-its-child-apart ()
+  "Redo moves a restored child out before moving its restored parent."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (tired-test--goto "sub")
+      (tired-insert-subdir)
+      (tired--set-selection
+       (list (expand-file-name "sub/inner.txt" root)
+             (expand-file-name "sub" root)))
+      (tired-delete-now)
+      (tired-undo)
+      (tired-redo)
+      (should-not (file-exists-p (expand-file-name "sub" root)))
+      (should (= 2 (length (tired-test--trash-entries)))))))
+
 (ert-deftest tired-redo-copies-the-entry-again ()
   "Redo restores the copy from the trash, bytes and all."
   (tired-test--with-fixture
