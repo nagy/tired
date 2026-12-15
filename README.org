@@ -1272,8 +1272,9 @@ single file shows the sections of that file below the collapsed row.
 *** Automatic refresh
 
 The listing refreshes itself when a shown directory changes.  The
-root directory, every inserted section and every skipped chain level
-get a file notification watch.  Events coalesce for
+root directory, every inserted section, every skipped chain level and
+the file of a collapsed chain get a file notification watch.  Events
+coalesce for
 =tired-auto-revert-delay= seconds, so a build writing many files
 causes one refresh.  A new sibling in a skipped level breaks its
 chain, so that watch matters.  Emacs lock files do not trigger a

@@ -4930,7 +4930,8 @@ bytes they add agree."
       (should (equal (sort (tired--watch-paths) #'string<)
                      (sort (list (directory-file-name root)
                                  (expand-file-name "sub" root)
-                                 (expand-file-name "sub/deep" root))
+                                 (expand-file-name "sub/deep" root)
+                                 (expand-file-name "sub/deep/leaf.txt" root))
                            #'string<))))))
 
 (ert-deftest tired-read-set-feeds-stamps-watches-and-tables ()
@@ -4972,12 +4973,14 @@ trailing slash beside a plain key."
         (tired-test--goto "sub")
         (tired-insert-subdir)
         (should (member (expand-file-name "sub" root) added))
-        ;; `sub/deep` collapses, so its own watch joins the list.
+        ;; `sub/deep/leaf.txt` collapses, so the skipped directory and
+        ;; the leaf file join the watch list.
         (should (member (expand-file-name "sub/deep" root) added))
+        (should (member (expand-file-name "sub/deep/leaf.txt" root) added))
         (tired-refresh)
-        (should (= 3 (length added)))
+        (should (= 4 (length added)))
         (tired-remove-subdir)
-        (should (= 2 (length removed)))))))
+        (should (= 3 (length removed)))))))
 
 (ert-deftest tired-kill-buffer-removes-watches ()
   "Killing a Tired buffer removes its file notification watches."
@@ -5255,6 +5258,37 @@ fixture would cost five calls if every level resolved."
       ;; The chain result follows the toggle, not the first walk.
       (tired-toggle-hidden)
       (should (member "chain/.secret/b" (tired-test--names))))))
+
+(ert-deftest tired-refresh-notices-a-changed-chain-leaf ()
+  "A changed leaf file updates the size on its collapsed row."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "deep/a/b" root) t)
+    (tired-test--write "deep/a/b/only.txt" "x")
+    (tired root)
+    (let ((leaf (expand-file-name "deep/a/b/only.txt" root)))
+      (should (= 1 (tired-entry-size (tired--entry-for-path leaf))))
+      (tired-test--write "deep/a/b/only.txt" "longer")
+      (tired-refresh)
+      (should (= 6 (tired-entry-size (tired--entry-for-path leaf)))))))
+
+(ert-deftest tired-collapse-hides-a-hidden-first-component ()
+  "A hidden starting directory does not slip in as a chain component."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name ".git" root))
+    (tired-test--write ".git/config" "x")
+    (let ((tired-hidden-regexps '("\\`\\.git\\'")))
+      (tired root)
+      (should-not (member ".git/config" (tired-test--names)))
+      (should-not (member ".git" (tired-test--names))))))
+
+(ert-deftest tired-collapse-keeps-a-chain-with-a-slash-rule ()
+  "A hidden rule with a slash does not match a whole collapsed chain."
+  (tired-test--with-fixture
+    (make-directory (expand-file-name "chain/a" root) t)
+    (tired-test--write "chain/a/file.txt" "x")
+    (let ((tired-hidden-regexps '("chain/")))
+      (tired root)
+      (should (member "chain/a/file.txt" (tired-test--names))))))
 
 (ert-deftest tired-collapse-hidden-final-file ()
   "A collapsed chain whose file is hidden follows the dotfile toggle."  (tired-test--with-fixture
@@ -5822,7 +5856,8 @@ parses."
            (handler (lambda (_path)
                       (list (list :label (number-to-string (buffer-size))
                                   :line 1 :level 0 :kind 'column))))
-           (tired-file-handlers (list (cons "\\.txt\\'" handler))))
+           (tired-file-handlers (list (cons "\\.txt\\'" handler)))
+           (tired--sections (make-hash-table :test #'equal)))
       (should (equal "4" (tired-section-label
                           (car (tired-file-sections path)))))
       ;; Rewrite the file and put its old time back, the way a tool that
@@ -5832,6 +5867,60 @@ parses."
         (set-file-times path time)
         (should (equal "11" (tired-section-label
                              (car (tired-file-sections path)))))))))
+
+(ert-deftest tired-section-cache-follows-a-symlink-target ()
+  "A symlink cache key uses the target that the handler reads."
+  (tired-test--with-fixture
+    (tired-test--write "real.txt" "one\n")
+    (let* ((link (expand-file-name "alias.txt" root))
+           (handler (lambda (_path)
+                      (list (list :label (number-to-string (buffer-size))
+                                  :line 1 :level 0 :kind 'column)))))
+      (make-symbolic-link "real.txt" link)
+      (let ((tired-file-handlers (list (cons "\\.txt\\'" handler)))
+            (tired--sections (make-hash-table :test #'equal)))
+        (should (equal "4" (tired-section-label
+                             (car (tired-file-sections link)))))
+        (tired-test--write "real.txt" "two longer\n")
+        (should (equal "11" (tired-section-label
+                             (car (tired-file-sections link)))))))))
+
+(ert-deftest tired-refresh-updates-an-expanded-symlink-target ()
+  "A changed target refreshes an expanded symlink section row."
+  (tired-test--with-fixture
+    (let* ((path (expand-file-name "alias.txt" root))
+           (handler (lambda (_path)
+                      (list (list :label (number-to-string (buffer-size))
+                                  :line 1 :level 0 :kind 'column)))))
+      (make-symbolic-link "sub/inner.txt" path)
+      (let ((tired-file-handlers (list (cons "\\.txt\\'" handler))))
+        (tired root)
+        (tired-test--goto "alias.txt")
+        (tired-toggle-subdir)
+        (let ((labels (lambda ()
+                        (mapcar (lambda (row)
+                                  (tired-section-label (car row)))
+                                (seq-filter (lambda (row)
+                                              (tired-section-p (car row)))
+                                            (tired--display-rows t))))))
+          (should (equal (funcall labels) '("5")))
+          (tired-test--write "sub/inner.txt" "inner2")
+          (tired-refresh)
+          (should (equal (funcall labels) '("6"))))))))
+
+(ert-deftest tired-hidden-rules-keep-match-data ()
+  "A hidden or dotfile check leaves the caller's match data alone."
+  (let ((tired-hidden-regexps '("\\.txt\\'"))
+        (entry (tired--entry-create :name "chain/a.txt" :path "/x")))
+    (string-match "chain/\\([a-z]+\\)" "chain/a.txt")
+    (let ((before (match-data))
+          hidden dotfile)
+      (setq hidden (tired--hidden-p entry)
+            dotfile (tired--name-dotfile-p (tired-entry-name entry)))
+      (let ((after (match-data)))
+        (should (equal after before))
+        (should hidden)
+        (should-not dotfile)))))
 
 (ert-deftest tired-thing-at-point-reads-the-row-name ()
   "A filename thing reads the path of the row under point."

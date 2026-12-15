@@ -1369,10 +1369,15 @@ rename to: a name of `~' stays a name here, while
               tired-hidden-regexps)))
 
 (defun tired--hidden-p (entry)
-  "Return non-nil when the listing holds ENTRY back as hidden."
+  "Return non-nil when the listing holds ENTRY back as hidden.
+A collapsed row tests each slash-separated component, so a rule that
+names an entry reaches the first component and a rule with a slash
+never matches a whole chain."
   (declare (side-effect-free t))
   (and (not tired--show-hidden)
-       (tired--hidden-name-p (tired-entry-name entry))))
+       (save-match-data
+         (seq-some #'tired--hidden-name-p
+                   (split-string (tired-entry-name entry) "/" t)))))
 
 (defun tired--chain-name-hidden-p (name)
   "Return non-nil when NAME, one link of a collapsed chain, stays hidden.
@@ -1384,15 +1389,22 @@ reads the last component matches here as it does on a real row."
       (and tired--hide-dotfiles
            (string-prefix-p "." name))))
 
+(defun tired--name-dotfile-p (name)
+  "Return non-nil when NAME holds a dotfile component.
+A collapsed row holds a relative path, so every slash-separated
+component takes the dotfile rule."
+  (declare (side-effect-free t))
+  (save-match-data
+    (seq-some (lambda (component) (string-prefix-p "." component))
+              (split-string name "/" t))))
+
 (defun tired--name-visible-p (entry)
   "Return non-nil when ENTRY passes the hidden, dotfile and name filters."
   (declare (side-effect-free t))
   (let ((case-fold-search t))
     (and (not (tired--hidden-p entry))
          (or (not tired--hide-dotfiles)
-             (not (string-prefix-p "."
-                                   (file-name-nondirectory
-                                    (tired-entry-name entry)))))
+             (not (tired--name-dotfile-p (tired-entry-name entry))))
          (or (null tired--filter)
              (string-match-p (regexp-quote tired--filter)
                              (tired-entry-name entry))))))
@@ -1947,11 +1959,13 @@ distinct from an unreadable one."
 LEAF holds the entry that the chain ends at, or nil when the chain
 does not collapse.  VISITED holds the directories that the walk
 read, start first.  STAMPS holds one `(MTIME . SIZE)' stamp per
-visited directory, in the same order.  GENERATION holds the
+visited directory, in the same order.  LEAF-STAMP holds the
+`(MTIME SIZE MODE)' stamp of the leaf entry.  GENERATION holds the
 `tired--collapse-generation' that produced the result."
   leaf
   visited
   stamps
+  leaf-stamp
   generation)
 
 (defun tired--directory-stamp (directory)
@@ -1963,6 +1977,15 @@ size of its name list, so the pair detects a chain that broke."
     (when attributes
       (cons (float-time (file-attribute-modification-time attributes))
             (file-attribute-size attributes)))))
+
+(defun tired--path-stamp (path)
+  "Return the `(MTIME SIZE MODE)' stamp of PATH, or nil when PATH is gone."
+  (declare (side-effect-free t))
+  (let ((attributes (file-attributes path)))
+    (when attributes
+      (list (float-time (file-attribute-modification-time attributes))
+            (file-attribute-size attributes)
+            (file-attribute-modes attributes)))))
 
 (cl-defstruct (tired--read-set (:constructor tired--read-set-create))
   "One derivation of the paths that the current listing reads.
@@ -2022,6 +2045,29 @@ The shown directory comes first, then the inserted directories."
         (add directory)))
     (nreverse directories)))
 
+(defun tired--listing-stamp (path)
+  "Return the stamp of PATH that a refresh compares.
+A symbolic link carries both its own stamp and the stamp of its
+target, so an expanded file behind a link refreshes when the target
+changes."
+  (declare (side-effect-free t))
+  (let ((attributes (file-attributes path)))
+    (cond
+     ((null attributes) nil)
+     ((not (stringp (file-attribute-type attributes)))
+      (cons (float-time (file-attribute-modification-time attributes))
+            (file-attribute-size attributes)))
+     (t
+      (let ((target (ignore-errors
+                      (file-attributes (file-truename path)))))
+        (list (cons (float-time
+                     (file-attribute-modification-time attributes))
+                    (file-attribute-size attributes))
+              (and target
+                   (cons (float-time
+                          (file-attribute-modification-time target))
+                         (file-attribute-size target)))))))))
+
 (defun tired--shown-stamps ()
   "Return the stamp of every path that the listing reads.
 The value is an alist of `(PATH . STAMP)', sorted by path, and it
@@ -2029,7 +2075,7 @@ covers the shown directory, every inserted directory, every level of
 every collapsed chain and every expanded file."
   (declare (side-effect-free t))
   (mapcar (lambda (path)
-            (cons path (tired--directory-stamp path)))
+            (cons path (tired--listing-stamp path)))
           (tired--read-set-paths (tired--listing-read-set))))
 
 (defun tired--listing-changed-p ()
@@ -2078,6 +2124,10 @@ refresh checks."
     (tired--chain-create :leaf leaf
                          :visited (nreverse visited)
                          :stamps (nreverse stamps)
+                         :leaf-stamp (and leaf
+                                          (list (tired-entry-mtime leaf)
+                                                (tired-entry-size leaf)
+                                                (tired-entry-mode leaf)))
                          :generation tired--collapse-generation)))
 
 (defun tired--chain-current-p (chain)
@@ -2087,16 +2137,20 @@ one refresh reads no directory.  An older result needs every walked
 directory to keep its stamp."
   (declare (side-effect-free t))
   (or (= (tired--chain-generation chain) tired--collapse-generation)
-      (let ((directories (tired--chain-visited chain))
-            (stamps (tired--chain-stamps chain))
-            (live t))
-        (while (and live directories)
-          (unless (equal (tired--directory-stamp (car directories))
-                         (car stamps))
-            (setq live nil))
-          (setq directories (cdr directories)
-                stamps (cdr stamps)))
-        live)))
+      (let ((leaf (tired--chain-leaf chain)))
+        (and (or (null leaf)
+                 (equal (tired--chain-leaf-stamp chain)
+                        (tired--path-stamp (tired-entry-path leaf))))
+             (let ((directories (tired--chain-visited chain))
+                   (stamps (tired--chain-stamps chain))
+                   (live t))
+               (while (and live directories)
+                 (unless (equal (tired--directory-stamp (car directories))
+                                (car stamps))
+                   (setq live nil))
+                 (setq directories (cdr directories)
+                       stamps (cdr stamps)))
+               live)))))
 
 (defun tired--collapse-result (directory)
   "Return the cached `tired--chain' result for DIRECTORY.
@@ -2205,18 +2259,29 @@ closures by their code and environment, and a closure that a new rule
 installs can read exactly like the closure before it."
   (declare (side-effect-free t))
   (and (equal (car cached) (car key))
+       (equal (nth 1 cached) (nth 1 key))
        (eq (nth 2 cached) (nth 2 key))
        (equal (nth 3 cached) (nth 3 key))))
+
+(defun tired--section-attributes (path)
+  "Return the attributes of PATH, following a symbolic link to its target.
+Return nil when PATH is gone or its link target cannot be read."
+  (let ((attributes (file-attributes path)))
+    (when (and attributes (stringp (file-attribute-type attributes)))
+      (setq attributes (ignore-errors
+                         (file-attributes (file-truename path)))))
+    attributes))
 
 (defun tired-file-sections (path &optional force)
   "Return the sections of PATH as a list of `tired-section' structs.
 Parse the file when FORCE is non-nil or when its modification time,
 its size, its handler or an option that handler reads changed.
-Return nil when no handler matches, when the file is gone, when the
-file exceeds `tired-section-file-size-limit' or when the handler
-found nothing."
+A symbolic link takes the attributes of its target, because the
+handler reads the target.  Return nil when no handler matches, when
+the file is gone, when the file exceeds
+`tired-section-file-size-limit' or when the handler found nothing."
   (let* ((handler (tired-file-handler path))
-         (attributes (and handler (file-attributes path)))
+         (attributes (and handler (tired--section-attributes path)))
          (time (and attributes
                     (file-attribute-modification-time attributes)))
          (size (and attributes (file-attribute-size attributes)))
@@ -4837,18 +4902,21 @@ of several rows that show ROW."
 ;;; Watches and auto-revert
 
 (defun tired--chain-paths ()
-  "Return the skipped directories of every cached collapse.
-A new sibling in one of them breaks the chain, so each needs its own
-watch.  A directory that does not collapse skips nothing and adds
-nothing.  A directory that the listing shows keeps its own watch
-when the user inserts it, so the duplicates cost nothing."
+  "Return the skipped paths of every cached collapse.
+A new sibling in a skipped directory breaks the chain, and a
+change to a non-directory leaf changes the row, so both need their
+own watch.  A directory that does not collapse skips nothing and
+adds nothing.  A directory that the listing shows keeps its own
+watch when the user inserts it, so the duplicates cost nothing."
   (let (paths)
     (when (hash-table-p tired--collapse-cache)
       (maphash (lambda (_directory result)
-                 (when (tired--chain-leaf result)
+                 (when-let* ((leaf (tired--chain-leaf result)))
                    ;; Copy the visited list: `nconc' would splice the
                    ;; paths onto the list that the chain struct holds.
-                   (setq paths (append (tired--chain-visited result) paths))))
+                   (setq paths (append (tired--chain-visited result) paths))
+                   (unless (tired-entry-dirp leaf)
+                     (push (tired-entry-path leaf) paths))))
                tired--collapse-cache))
     paths))
 
