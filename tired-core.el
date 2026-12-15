@@ -1877,7 +1877,8 @@ row."
                       (key (tired--row-key row)))
             (let ((branch (aref branches line)))
               (unless (member branch (gethash key table))
-                (push branch (gethash key table)))))
+                (puthash key (nconc (gethash key table) (list branch))
+                         table))))
           (setq line (1+ line))
           (forward-line 1))))
     table))
@@ -2390,11 +2391,14 @@ the base, and a deeper section adds one indent per extra level."
         (puthash (tired-section-line section) section by-line)))
     (dolist (section sections)
       (let* ((level (tired-section-level section))
-             (parent (and (tired-section-parent section)
-                          (gethash (tired-section-parent section) by-line)))
-             ;; A parent that the walk met later names no row above this
-             ;; one, so the level fallback keeps the row in place.
-             (parent-depth (and parent (gethash parent depths)))
+             (candidate (and (tired-section-parent section)
+                             (gethash (tired-section-parent section)
+                                      by-line)))
+             ;; A parent that the walk meets later names no row above this
+             ;; one, so treat it as no parent and let the level fallback
+             ;; handle the depth, the fold and the level stack together.
+             (parent-depth (and candidate (gethash candidate depths)))
+             (parent (and parent-depth candidate))
              (folded (tired--section-folded-p section branch)))
         (while (and levels (>= (caar levels) level))
           (pop levels))

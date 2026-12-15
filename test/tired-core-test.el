@@ -5548,6 +5548,56 @@ substring when the root was opened through a symbolic link."
               (should (= 1 (cdr last)))))
         (ignore-errors (delete-directory outside t))))))
 
+(ert-deftest tired-section-rows-fall-back-on-a-forward-parent ()
+  "A parent line that arrives later uses the level rule instead."
+  (tired-test--with-fixture
+    (tired-test--write "notes.txt" "A\nB\nC\n")
+    (let* ((sections (list (list :label "A" :line 1 :level 0 :kind 'heading)
+                           (list :label "B" :line 5 :level 1 :parent 10
+                                 :kind 'heading)
+                           (list :label "C" :line 10 :level 0 :kind 'heading)))
+           (tired-file-handlers
+            (list (cons "\\.txt\\'" (lambda (_path) sections)))))
+      (tired root)
+      (tired-test--goto "notes.txt")
+      (tired-toggle-subdir)
+      (tired-test--goto-section "A")
+      (tired-toggle-subdir)
+      (should (assoc "A" (tired-test--sections)))
+      (should-not (assoc "B" (tired-test--sections)))
+      (should (assoc "C" (tired-test--sections))))))
+
+(ert-deftest tired-row-branches-keep-print-order ()
+  "The branch table lists the highest printed copy first."
+  (tired-test--with-fixture
+    (let* ((outside (directory-file-name
+                     (file-name-as-directory
+                      (make-temp-file "tired-outside-" t))))
+           (tired-extra-row-functions
+            (list (lambda (_root)
+                    (mapcar (lambda (name)
+                              (cons (tired--entry-create
+                                     :name name
+                                     :path outside
+                                     :type 'symlink
+                                     :link outside
+                                     :mode "lrwxrwxrwx")
+                                    0))
+                            '("default" "tired")))))
+           (entry (tired--entry-create
+                   :name "default" :path outside
+                   :type 'symlink :link outside :mode "lrwxrwxrwx")))
+      (unwind-protect
+          (progn
+            (tired root)
+            (let* ((table (tired--row-branches-by-path))
+                   (branches (gethash (tired--row-key entry) table)))
+              (should (equal (mapcar #'car branches) '("default" "tired")))
+              (should (equal "default"
+                             (car (tired--branch-for-entry
+                                   entry table nil))))))
+        (ignore-errors (delete-directory outside t))))))
+
 (ert-deftest tired-extra-rows-expand-on-their-own ()
   "Two extra rows may name one directory.
 Each of them expands its own children, so a key below one of them
