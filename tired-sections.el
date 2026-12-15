@@ -1340,19 +1340,22 @@ Stop at the first NUL byte, as the format intends."
 Read an octal field, and a GNU base-256 field that sets the high bit
 of its first byte.  Return 0 for an empty field."
   (declare (pure t) (side-effect-free t))
-  ;; `string-trim' reads through `string-match', so the caller keeps
-  ;; its own match data.
-  (let ((text (save-match-data (string-trim text "[\0 ]" "[\0 ]"))))
+  (let ((first (and (> (length text) 0) (aref text 0))))
     (cond
-     ((string-empty-p text) 0)
-     ((>= (aref text 0) 128)
-      (let ((value (logand (aref text 0) 127))
+     ((and first (>= first 128))
+      (let ((value (logand first 127))
             (index 1))
         (while (< index (length text))
           (setq value (+ (* value 256) (aref text index)))
           (setq index (1+ index)))
         value))
-     (t (string-to-number text 8)))))
+     (t
+      ;; `string-trim' reads through `string-match', so the caller
+      ;; keeps its own match data.
+      (let ((text (save-match-data (string-trim text "[\0 ]" "[\0 ]"))))
+        (if (string-empty-p text)
+            0
+          (string-to-number text 8)))))))
 
 (defun tired--tar-pax-records (text)
   "Return the extended header records of TEXT as an alist.
@@ -1366,8 +1369,9 @@ newline."
       (let* ((space (cl-position ?\s text :start index))
              (length (and space
                           (string-to-number (substring text index space))))
-             (stop (and length (> length 0) (+ index length))))
-        (if (or (null stop) (> stop end))
+             (stop (and (integerp length) (> length 0)
+                        (+ index length))))
+        (if (or (null stop) (> stop end) (<= stop (1+ space)))
             (setq index end)
           (let* ((record (substring text (1+ space) (1- stop)))
                  (equal (cl-position ?= record)))
@@ -1464,9 +1468,10 @@ buffer must hold the raw bytes of the archive."
                             (alist-get "linkpath" pax nil nil #'equal)
                             link))
                   (link (tired--tar-plain-text link)))
-             (setq size (if-let* ((text (alist-get "size" pax nil nil #'equal)))
-                          (string-to-number text)
-                        size))
+             (when-let* ((text (alist-get "size" pax nil nil #'equal))
+                         (number (string-to-number text))
+                         ((and (integerp number) (>= number 0))))
+               (setq size number))
              (when name
                (push (list :name name
                            :size size
@@ -1477,10 +1482,13 @@ buffer must hold the raw bytes of the archive."
              (setq long-name nil)
              (setq long-link nil)
              (setq pax nil))))
-        (setq position (+ offset
-                          (* tired--tar-block
-                             (/ (+ size (1- tired--tar-block))
-                                tired--tar-block))))))
+        (let ((next (+ offset
+                       (* tired--tar-block
+                          (/ (+ size (1- tired--tar-block))
+                             tired--tar-block)))))
+          (setq position (if (> next position)
+                             next
+                           (+ position tired--tar-block))))))
     (nreverse entries)))
 
 (defun tired--tar-member-label (entry)

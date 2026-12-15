@@ -106,6 +106,25 @@ the row groups behind it."
       (should (= 7 (plist-get metadata :rows)))
       (should (= 500 (plist-get metadata :row-groups))))))
 
+(ert-deftest tired-parquet-schema-skips-a-bool-map-field ()
+  "Skipping a map with bool key and value consumes one byte each."
+  (tired-test--with-fixture
+    (let ((footer (apply #'unibyte-string
+                         (append
+                          (tired-test--thrift-int 0 1 1)
+                          (tired-test--thrift-header 1 5 11)
+                          (list 1 #x11 1 1)
+                          (tired-test--thrift-int 5 3 7 6)
+                          (tired-test--thrift-header 3 4 9)
+                          (tired-test--thrift-list-header 0 12)
+                          (list 0)))))
+      (tired-test--write-bytes "a.parquet"
+        (tired-test--parquet-content footer))
+      (let ((metadata (tired-parquet-schema
+                       (expand-file-name "a.parquet" root))))
+        (should (= 7 (plist-get metadata :rows)))
+        (should (= 0 (plist-get metadata :row-groups)))))))
+
 (ert-deftest tired-parquet-schema-refuses-a-foreign-file ()
   "A bad tail, a short file and an impossible length give no schema."
   (tired-test--with-fixture

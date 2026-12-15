@@ -1056,6 +1056,50 @@ The redraw passes no force, so the cache key alone decides."
       (tired-toggle-subdir)
       (should (equal (tired-test--sections) (list (cons name 1)))))))
 
+(ert-deftest tired-tar-number-reads-a-gnu-base-256-size ()
+  "A GNU base-256 size keeps its trailing zero bytes."
+  (let ((field (concat (unibyte-string 128) (make-string 9 0)
+                       (unibyte-string 1 0))))
+    (should (= 256 (tired--tar-number field)))))
+
+(ert-deftest tired-tar-handler-reads-a-base-256-size ()
+  "A member header with a base-256 size reaches the right offset."
+  (tired-test--with-fixture
+    (let* ((content (make-string 256 ?x))
+           (header (tired-test--tar-header "big.txt" 0 ?0))
+           (field (concat (unibyte-string 128) (make-string 9 0)
+                          (unibyte-string 1 0))))
+      (tired-test--tar-put header 124 field)
+      (tired-test--write-bytes
+       "big.tar"
+       (concat header content
+               (make-string 256 ?\0)
+               (make-string 1024 ?\0)))
+      (tired root)
+      (tired-test--goto "big.tar")
+      (tired-toggle-subdir)
+      (should (equal (tired-test--sections) '(("big.txt" . 1)))))))
+
+(ert-deftest tired-tar-pax-records-ignore-a-bad-length ()
+  "A pax record whose length is too short yields no record and no error."
+  (should-not (tired--tar-pax-records "1 x\n"))
+  (should-not (tired--tar-pax-records "999 x\n")))
+
+(ert-deftest tired-tar-handler-ignores-a-bad-pax-header ()
+  "A malformed pax length or negative pax size never loops or errors."
+  (dolist (case `(("bad-length.tar" "1 x\n")
+                  ("bad-size.tar"
+                   ,(tired-test--pax-record "size" "-2048"))))
+    (ert-info ((format "%s" (car case)))
+      (tired-test--with-fixture
+        (tired-test--tar-write (car case)
+                               (list "PaxHeaders/x" (cadr case) ?x)
+                               (list "ok.txt" "ok\n"))
+        (tired root)
+        (tired-test--goto (car case))
+        (tired-toggle-subdir)
+        (should (equal (tired-test--sections) '(("ok.txt" . 1))))))))
+
 (ert-deftest tired-tar-handler-reads-a-compressed-archive ()
   "A `.tar.gz' archive reaches the same parser as a plain one."
   (skip-unless (executable-find "gzip"))
