@@ -2123,6 +2123,21 @@ needs no `M-x' visit."
                                tired--flagged-deletion)
                        '("link" ".hidden")))))))
 
+(ert-deftest tired-delete-flag-adds-each-path-once ()
+  "A duplicate path in one flag batch lands in the flag set once."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (let ((tired-delete-delay 3))
+        (tired-test--with-delete-timers
+          (tired root)
+          (let ((alpha (expand-file-name "alpha.txt" root))
+                (beta (expand-file-name "beta.txt" root)))
+            (tired--flag-deletion (list alpha beta alpha))
+            (should (equal (sort (mapcar #'file-name-nondirectory
+                                         tired--flagged-deletion)
+                                 #'string<)
+                           '("alpha.txt" "beta.txt")))))))))
+
 (ert-deftest tired-delete-flag-clamps-point-to-the-last-row ()
   "A flag of every row below point stops on the last row."
   (tired-test--with-fixture
