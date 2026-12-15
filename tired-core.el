@@ -3112,7 +3112,12 @@ that one cache window can reach.  A change of
 as well, so a rule that left the list stops after one refresh."
   (unless (equal tired--size-cache-rules tired-persistent-directories)
     (setq tired--size-cache-rules (copy-sequence tired-persistent-directories))
-    (clrhash tired--size-cache-permanent))
+    (let (cleared)
+      (maphash (lambda (key _value) (push key cleared))
+               tired--size-cache-permanent)
+      (clrhash tired--size-cache-permanent)
+      (dolist (key cleared)
+        (remhash key tired--child-cache))))
   (let (stale)
     (maphash (lambda (key value)
                (unless (tired--size-cache-valid-p value)
@@ -3619,12 +3624,12 @@ window shows keeps a stale pin out of its way."
     window))
 
 (defun tired--schedule-size-redraw (&optional delay)
-  "Redraw the listing after DELAY seconds to queue a deferred size.
+  "Redraw the listing after DELAY seconds to queue a deferred size or count.
 DELAY defaults to `tired--size-redraw-delay'.  A zero delay moves the
 redraw out of a display hook, where a reprint must wait.  A listing
 that no window shows queues nothing, and the next display starts the
-walk."
-  (when (and tired--size-deferred
+walk and the counts."
+  (when (and (or tired--size-deferred tired--elements-deferred)
              (tired--size-window-p)
              (not (timerp tired--size-timer)))
     (let ((buffer (current-buffer)))
@@ -3638,7 +3643,7 @@ walk."
     (with-current-buffer buffer
       (setq tired--size-timer nil)
       (when (and (derived-mode-p 'tired-mode)
-                 tired--size-deferred
+                 (or tired--size-deferred tired--elements-deferred)
                  (tired--size-window-p))
         (tired--redraw (tired--width-window))))))
 
@@ -5449,6 +5454,7 @@ run then."
   ;; reprint show the totals that the walks store.  A changed
   ;; `tired-elements-functions' invalidates a count without a change
   ;; on the disk, and queueing the shown rows again notices that.
+  (tired--size-cache-prune)
   (setq tired--size-forced (float-time))
   (when (and tired--elements-prune-function
              (funcall tired--elements-prune-function))

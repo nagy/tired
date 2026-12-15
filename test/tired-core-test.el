@@ -2540,6 +2540,22 @@ of holding a keystroke for 300 ms."
       (should (gethash "/kept/a" tired--size-cache-permanent))
       (should-not (gethash "/cold" tired--size-cache)))))
 
+(ert-deftest tired-refresh-keep-flushes-a-persistent-rule-change ()
+  "Removing a persistent rule on an unchanged refresh drops its totals."
+  (tired-test--with-fixture
+    (let ((tired-directory-size t)
+          (tired-persistent-directories
+           (list (concat "\\`" (regexp-quote root)))))
+      (tired root)
+      (tired-test--flush-sizes)
+      (let ((key (tired--path-key (expand-file-name "sub" root))))
+        (should (gethash key tired--size-cache-permanent))
+        (should (gethash key tired--child-cache))
+        (setq tired-persistent-directories nil)
+        (tired-refresh)
+        (should (= 0 (hash-table-count tired--size-cache-permanent)))
+        (should-not (gethash key tired--child-cache))))))
+
 (ert-deftest tired--size-cache-prune-flushes-on-a-rule-change ()
   "A changed rule empties the permanent table once."
   (tired-test--with-fixture
@@ -3047,6 +3063,26 @@ subprocess output, so a walk would starve every process."
       (should (eq 'tired-directory-face
                   (tired-test--cell-face (tired-test--entry "hollow"))))
       (should (zerop (tired--entry-size (tired-test--entry "hollow")))))))
+
+(ert-deftest tired-window-buffer-changed-schedules-deferred-elements ()
+  "A displayed listing queues deferred element counts without a size walk."
+  (tired-test--with-fixture
+    (let ((tired-directory-size-walk nil)
+          (tired--elements-always nil))
+      (let ((buffer (cl-letf (((symbol-function 'get-buffer-window-list)
+                               (lambda (&rest _) nil)))
+                       (tired-noselect root))))
+        (with-current-buffer buffer
+          (should tired--elements-deferred)
+          (should-not tired--size-deferred)
+          (set-window-buffer (selected-window) buffer)
+          (tired--window-buffer-changed (selected-window))
+          (should (timerp tired--size-timer))
+          (cancel-timer tired--size-timer)
+          (setq tired--size-timer nil)
+          (tired--size-redraw buffer)
+          (should-not tired--elements-deferred)
+          (should (tired-test--queued-jobs 'elements)))))))
 
 (ert-deftest tired-window-buffer-changed-schedules-the-size-walk ()
   "A window that starts to show the listing schedules the deferred walk.
