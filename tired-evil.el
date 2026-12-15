@@ -225,7 +225,10 @@ command here reads the active region.")
     tired-find-file-literally
     tired-insert-subdir
     tired-move
+    tired-narrow-to-selection
     tired-remove-subdir
+    tired-select-toggle
+    tired-toggle-narrow
     tired-toggle-subdir)
   "Commands that read the active region.
 `tired-evil-mode' gives each one the `:exclude-newline' property, so

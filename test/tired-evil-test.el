@@ -303,6 +303,32 @@ range unexpanded around them and `V j j' covers three rows."
       (tired-evil-mode -1)
       (evil-local-mode -1))))
 
+(ert-deftest tired-evil-visual-m-toggles-the-selected-row ()
+  "A visual `m` toggles the row in the range, not the row below."
+  (skip-unless (require 'evil nil t))
+  (require 'tired-evil)
+  (tired-test--with-fixture
+    (tired root)
+    (evil-local-mode 1)
+    (unwind-protect
+        (progn
+          (tired-evil-mode 1)
+          (tired-test--goto "alpha.txt")
+          (execute-kbd-macro (kbd "Vm"))
+          (should (equal (tired-test--target-names) '("alpha.txt")))
+          (should (eq (evil-get-command-property 'tired-select-toggle
+                                                :exclude-newline)
+                      t))
+          (should (eq (evil-get-command-property 'tired-toggle-narrow
+                                                :exclude-newline)
+                      t))
+          (should (eq (evil-get-command-property 'tired-narrow-to-selection
+                                                :exclude-newline)
+                      t)))
+      (evil-normal-state)
+      (tired-evil-mode -1)
+      (evil-local-mode -1))))
+
 (ert-deftest tired-evil-expanded-range-stops-at-the-last-row ()
   "A command that reads the region leaves out the row below it.
 `evil-visual-pre-command' expands a linewise range to the start of
