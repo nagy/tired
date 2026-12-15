@@ -1112,12 +1112,19 @@ declaration."
             tokens))
     (string-join (nreverse tokens) " ")))
 
+(defun tired--sqlite-quote (name)
+  "Return NAME quoted as a SQLite identifier."
+  (declare (pure t) (side-effect-free t))
+  (concat "\"" (string-replace "\"" "\"\"" name) "\""))
+
 (defun tired--sqlite-table-count (db table)
   "Return the number of rows that DB holds in TABLE.
 A view answers the same query, because SQLite counts its rows on a
 read.  Return nil when the query fails."
   (condition-case nil
-      (car (car (sqlite-select db (format "SELECT count(*) FROM %S" table))))
+      (car (car (sqlite-select
+                 db (format "SELECT count(*) FROM %s"
+                            (tired--sqlite-quote table)))))
     (error nil)))
 
 (defun tired--sqlite-open-table (section table &optional _other-window)
@@ -1163,7 +1170,8 @@ readable database."
                                             (list table)))
                         sections)
                   (dolist (column (sqlite-select
-                                   db (format "PRAGMA table_info(%S)" table)))
+                                   db (format "PRAGMA table_info(%s)"
+                                              (tired--sqlite-quote table))))
                     (push (list :label (tired--sqlite-column-label column)
                                 :line (setq line (1+ line))
                                 :level 1

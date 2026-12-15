@@ -666,6 +666,24 @@
       (tired-test--goto-section "name TEXT")
       (should (equal "" (tired--elements-cell (tired--row-at-point)))))))
 
+(ert-deftest tired-sections-of-a-sqlite-table-with-quotes ()
+  "A table name with quotes still lists every table and column."
+  (skip-unless (and (fboundp 'sqlite-available-p) (sqlite-available-p)))
+  (tired-test--with-fixture
+    (let ((path (expand-file-name "data.sqlite" root)))
+      (let ((db (sqlite-open path nil)))
+        (sqlite-execute db "CREATE TABLE \"a\"\"b\" (\"x\"\"y\" TEXT)")
+        (sqlite-execute db "CREATE TABLE ok (id INTEGER)")
+        (sqlite-close db))
+      (should (equal (mapcar (lambda (section)
+                               (cons (tired-section-label section)
+                                     (tired-section-count section)))
+                             (tired-file-sections path))
+                     '(("a\"b" . 0)
+                       ("x\"y TEXT" . nil)
+                       ("ok" . 0)
+                       ("id INTEGER" . nil)))))))
+
 (ert-deftest tired-sqlite-column-labels-take-a-face-per-token ()
   "A SQLite column label paints its name, its type and its constraints.
 A column without a type prints its name alone, and the section cell
