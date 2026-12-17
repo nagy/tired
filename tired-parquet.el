@@ -283,6 +283,7 @@ when the file is too small to hold a Parquet tail."
   "Return the row count of the Thrift `FileMetaData' in STRING, or nil.
 Skip the schema and stop at field 3, so the row groups stay unread.
 Signal `tired--thrift-eof' when STRING ends before the count."
+  (declare (pure t) (side-effect-free t))
   (let ((reader (tired--thrift-create :string string))
         (previous 0)
         (result nil)
@@ -377,6 +378,7 @@ The keys are `:name', `:physical', `:type-length', `:repetition',
 ELEMENTS arrive in preorder, so a stack of the children that remain
 gives each one its depth: the root sits at zero and a top-level
 field at one."
+  (declare (pure t) (side-effect-free t))
   (let ((remaining nil)
         (first t)
         result)
@@ -402,6 +404,7 @@ The keys are `:version', `:rows', `:row-groups' and `:schema', a list
 of field plists from `tired--parquet-schema-element' that carries
 `:depth'.  Signal `tired--thrift-eof' when STRING ends before the
 metadata does and `tired--thrift-invalid' for a foreign encoding."
+  (declare (side-effect-free t))
   (let ((reader (tired--thrift-create :string string))
         (previous 0)
         (done nil)

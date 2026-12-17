@@ -280,7 +280,7 @@ because a new action invalidates every undone one."
   "Return one line that names VERB of DESCRIPTION and COUNT.
 VERB holds a past tense such as Undid, and COUNT holds the
 number of paths that moved, or nil when the verb reports none."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (format "%s %s%s"
           verb description
           (if (integerp count)
@@ -615,6 +615,7 @@ Their names may differ only in case.  A case-insensitive file system
 resolves such a TARGET to PATH itself, so the rename needs no trash
 step.  A case-sensitive file system keeps two files, and the caller
 trashes TARGET first."
+  (declare (side-effect-free t))
   (let ((path (directory-file-name path)))
     (and (string-equal-ignore-case path target)
          (file-equal-p path target))))
@@ -626,6 +627,7 @@ window, as `dired-dwim-target-next' does.  Return nil when no
 other window shows a Tired buffer, or when that buffer shows the
 directory of this buffer, because a copy or a move into the same
 directory would change nothing."
+  (declare (side-effect-free t))
   (let ((here tired--directory))
     (catch 'found
       (dolist (window (window-list-1 (next-window nil 'nomini) 'nomini))
@@ -663,6 +665,7 @@ destination holds the base name of its source.  Signal
 a user error when two sources reach one destination, before the
 command trashes or creates anything, because one undo journal cannot
 restore two sources that share a destination."
+  (declare (side-effect-free t))
   (let ((plan (make-hash-table :test #'equal))
         (seen (make-hash-table :test #'equal)))
     (dolist (path paths plan)
@@ -683,6 +686,7 @@ restore two sources that share a destination."
 
 (defun tired--plan-targets (plan)
   "Return the destination paths of PLAN, a table from source to target."
+  (declare (pure t) (side-effect-free t))
   (let (targets)
     (maphash (lambda (_source target) (push target targets)) plan)
     (nreverse targets)))
@@ -1108,7 +1112,7 @@ name, so the commit refuses it."
 PATH is the expanded source of one change, and SOURCES maps an
 expanded source path to its change.  Walk the parents of PATH, so a
 deep descendant reaches the directory that the same commit renames."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (let ((parent (file-name-directory (directory-file-name path)))
         found)
     (while (and parent (not found))

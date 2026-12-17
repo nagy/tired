@@ -85,6 +85,7 @@ The path is relative to the shown directory.  The other three disk
 columns follow the path in the order of the listing.  The path
 column grows to the longest path, so no path wraps and a later grep
 finds the whole path on one line."
+  (declare (side-effect-free t))
   (let* ((rows (mapcar (lambda (entry)
                          (list (tired--export-relative-path entry)
                                (tired--size-cell entry)
@@ -123,6 +124,7 @@ break, and double every inner quote, as RFC 4180 asks."
 The header names the four disk columns of the listing.  The Elements
 count stays out, because it is a derived number.  A path is relative
 to the shown directory, and a directory reports size 0."
+  (declare (side-effect-free t))
   (mapconcat
    #'identity
    (cons "Name,Size,Modified,Mode"

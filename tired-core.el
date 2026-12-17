@@ -1269,6 +1269,7 @@ The table maps file names to `tired-entry' structs.  One
 `file-remote-p' call answers the network state of every row of the
 directory, so a redraw asks no second time per row.  With NOERROR,
 return nil for an unreadable directory instead of signaling."
+  (declare (side-effect-free t))
   (let ((pairs nil)
         (readable t))
     (condition-case err
@@ -1290,7 +1291,7 @@ return nil for an unreadable directory instead of signaling."
                        table))))
         table))))
 
-(defun tired--path-in-directory (directory name)
+(defsubst tired--path-in-directory (directory name)
   "Return the path that DIRECTORY joins to NAME, keeping a tilde a name.
 NAME is one path component, so it never reaches `expand-file-name'
 alone: that reads a leading tilde as the home directory."
@@ -1304,6 +1305,7 @@ ATTRIBUTES defaults to the result of `file-attributes' for the file.
 REMOTE carries the network state that the caller read for DIRECTORY:
 the symbol `local' for a local directory, any other non-nil value for
 a remote one, and nil to ask `file-remote-p' for this row."
+  (declare (side-effect-free t))
   (let* ((path (tired--path-in-directory directory name))
          (attributes (or attributes (file-attributes path)))
          (type (file-attribute-type attributes))
@@ -1419,7 +1421,7 @@ component takes the dotfile rule."
   "Return the extension of ENTRY, folded to lower case.
 A name without an extension returns an empty string, so it sorts
 before every real extension."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (downcase (or (file-name-extension (tired-entry-name entry)) "")))
 
 (defun tired--shown-size (entry)
@@ -1434,6 +1436,7 @@ walk, although the setter of that option empties the table.
 A remote directory, a directory that
 `tired-directory-size-exclude' names and a walk that the idle queue
 has not finished show nothing, so the value stays nil."
+  (declare (side-effect-free t))
   (cond
    ((eq (tired-entry-type entry) 'symlink) nil)
    ((not (tired-entry-dirp entry)) (or (tired-entry-size entry) 0))
@@ -1644,6 +1647,7 @@ n log n comparisons that the row sort costs, so
 `tired--sort-sorted-values' keeps it inside C: a level whose
 modification times are all distinct would otherwise pay a Lisp
 predicate per comparison twice over."
+  (declare (side-effect-free t))
   (let* ((values (delete-dups (delq nil (mapcar #'tired-sort-row-value rows))))
          (sorted (tired--sort-sorted-values values))
          (top (1- (length sorted)))
@@ -1663,6 +1667,7 @@ leads with 0 and a file follows with 1.  A row without a value takes
 a 1 in the field that follows, so it lists after every row that has
 one, in both directions.  The name closes the key, so a tie keeps
 the name order."
+  (declare (side-effect-free t))
   (let ((value (tired-sort-row-value row)))
     (concat (if tired-group-directories
                 (if (tired-entry-dirp (tired-sort-row-entry row)) "0" "1")
@@ -1683,6 +1688,7 @@ Within a group, rows follow `tired--sort-key' and `tired--sort-flip',
 with the name as the tie-breaker.  A row whose value is nil has no
 value yet, such as an element count that waits in the idle queue, so
 it lists after every row that has one, in both directions."
+  (declare (side-effect-free t))
   (if (cdr rows)
       (let* ((ranks (tired--sort-ranks rows))
              (format (format "%%0%dd" (car ranks)))
@@ -2015,7 +2021,7 @@ read path reaches every consumer together."
 
 (defun tired--read-set-paths (read-set)
   "Return every path key in READ-SET, once, sorted by name."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (let ((seen (make-hash-table :test #'equal))
         (paths nil))
     (cl-flet ((add (path)
@@ -2034,7 +2040,7 @@ read path reaches every consumer together."
 (defun tired--read-set-directories (read-set)
   "Return the directories whose entry tables READ-SET reads.
 The shown directory comes first, then the inserted directories."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (let ((seen (make-hash-table :test #'equal))
         (directories nil))
     (cl-flet ((add (directory)
@@ -2102,6 +2108,7 @@ an unreadable directory, at a level of `tired--chain-limit' and at
 a symbolic link, because a chain follows a real directory alone.
 One attributes read per level records the stamp that a later
 refresh checks."
+  (declare (side-effect-free t))
   (let ((current (tired--path-key directory))
         (remote (if (file-remote-p directory) t 'local))
         (levels 0)
@@ -2227,7 +2234,7 @@ and the discarded buffer never prompts on kill."
   "Return ITEM as a `tired-section' struct for PATH.
 ITEM is a plist with `:label' and `:line', plus the optional keys
 `:column', `:level', `:parent', `:kind', `:action' and `:count'."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (tired--section-create
    :label (or (plist-get item :label) "")
    :path path
@@ -2249,6 +2256,7 @@ here, so it reaches the same effect through `tired-clear-caches'.
 The size joins the time because a tool that rewrites a file and
 restores its time would otherwise serve the parse of the bytes
 before."
+  (declare (side-effect-free t))
   (list time size handler
         (and (eq handler 'tired-file-sections-python)
              tired-python-section-depth)))
@@ -2258,7 +2266,7 @@ before."
 The handler compares by identity alone, because `equal' compares two
 closures by their code and environment, and a closure that a new rule
 installs can read exactly like the closure before it."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (and (equal (car cached) (car key))
        (equal (nth 1 cached) (nth 1 key))
        (eq (nth 2 cached) (nth 2 key))
@@ -2267,6 +2275,7 @@ installs can read exactly like the closure before it."
 (defun tired--section-attributes (path)
   "Return the attributes of PATH, following a symbolic link to its target.
 Return nil when PATH is gone or its link target cannot be read."
+  (declare (side-effect-free t))
   (let ((attributes (file-attributes path)))
     (when (and attributes (stringp (file-attribute-type attributes)))
       (setq attributes (ignore-errors
@@ -2366,7 +2375,7 @@ one file fold apart."
 A handler may return a label that already carries the faces of its
 major mode.  Such a part keeps its face, and every part without one
 takes the face of the section kind."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (tired--paint-missing-face (tired-section-label section)
                             (tired--section-face section)))
 
@@ -2762,7 +2771,7 @@ non-empty too, because no walk reads it."
        (let ((total (tired--directory-total directory)))
          (and total (zerop total)))))
 
-(defun tired--directory-slash-face (face)
+(defsubst tired--directory-slash-face (face)
   "Return the face for the slash of a directory whose name takes FACE.
 An empty directory dims as one run, so its slash keeps the ignored
 face.  Every other name takes `tired-directory-suffix-face'."
@@ -2793,7 +2802,7 @@ symbolic link, special file.  The order otherwise follows
      ((eq (tired-entry-type entry) 'special) 'tired-special-face)
      (t nil))))
 
-(defun tired--face-properties (face)
+(defsubst tired--face-properties (face)
   "Return the text properties that show FACE.
 `face' works when `font-lock-mode' is off.  `font-lock-face' survives
 `font-lock-unfontify-region', which removes `face'.  A name cell
@@ -3071,6 +3080,7 @@ names that the frame saw, `:total' sums the bytes of its regular
 files, `:names' holds the child directories that it visits,
 `:rules' holds the matcher of `tired-persistent-files' and
 `:readable' says whether the directory read succeeded."
+  (declare (side-effect-free t))
   (list :directory (expand-file-name directory)
         :phase 'read
         :pending nil
@@ -3206,6 +3216,7 @@ RULES holds the matcher of `tired-persistent-files'.  A name that the
 session table answered stays out of the result, so the fold never
 counts it twice.  RULES nil means that no name answered, and one
 whole-directory read then serves every name."
+  (declare (side-effect-free t))
   (if (null rules)
       (ignore-errors (directory-files-and-attributes directory nil nil t))
     (let ((wanted (make-hash-table :test #'equal))
@@ -3605,6 +3616,7 @@ window while it shows it, then the first window that shows it.
 The selected window alone is no answer: it can show another buffer
 in another frame, with another width, and the buffer holds one
 `tabulated-list-format' for every window."
+  (declare (side-effect-free t))
   (let ((shown (get-buffer-window-list (current-buffer) nil t)))
     (cond
      ((memq tired--width-window shown) tired--width-window)
@@ -3679,6 +3691,7 @@ network costs one round trip per file, and a directory that
 `tired-directory-size-exclude' names keeps it empty too.
 `tired--shown-size' decides the number, so the size sort and the cell
 agree."
+  (declare (side-effect-free t))
   (let ((size (tired--shown-size entry)))
     (if size (file-size-human-readable size) "")))
 
@@ -3686,6 +3699,7 @@ agree."
   "Return the size cell for ENTRY, painted with `tired-file-size'.
 An empty cell keeps no face, because a face on no text shows
 nothing."
+  (declare (side-effect-free t))
   (let ((text (tired--size-cell entry)))
     (if (string-empty-p text)
         text
@@ -3866,6 +3880,7 @@ vector that `tired--row' builds."
   "Return a key map that sorts the listing by KEY.
 A click on the header of the column runs `tired--sort-by-column',
 so the column that already sorts the listing flips the direction."
+  (declare (side-effect-free t))
   (let ((map (make-sparse-keymap))
         (command (lambda () (interactive) (tired--sort-by-column key))))
     (define-key map [header-line mouse-1] command)
@@ -3892,6 +3907,7 @@ shows `tabulated-list-tty-sort-indicator-asc' or
 The label carries a key map, so a click on the header sorts by that
 column.  The indicator stays in the string, and a click on the
 current sort column flips the direction."
+  (declare (side-effect-free t))
   (propertize (if (eq key tired--sort-key)
                   (concat label (format " %c" (tired--sort-indicator)))
                 label)
@@ -3983,6 +3999,7 @@ as the hidden count, so it reads in one place alone."
 Count the entries of every shown directory, whether or not the
 filter, the narrow snapshot or the dotfile setting also hides one,
 and whether or not the buffer shows them at the moment."
+  (declare (side-effect-free t))
   (let ((count 0))
     (when (and tired-hidden-regexps (hash-table-p tired--tables))
       (maphash
@@ -4338,6 +4355,7 @@ starts no walk.  The sum reads no `tired-directory-size', because
 that option governs the size column alone.  A remote directory and a
 directory that `tired-directory-size-exclude' names add nothing,
 because no walk reads them."
+  (declare (side-effect-free t))
   (cond
    ((not (tired-entry-dirp entry)) (or (tired-entry-size entry) 0))
    ((tired--size-skip-p (tired-entry-path entry) entry) 0)
@@ -4347,6 +4365,7 @@ because no walk reads them."
   "Return the total size of ENTRIES in bytes.
 A directory adds its cached subtree total, and a remote or excluded
 directory adds nothing."
+  (declare (side-effect-free t))
   (let ((total 0))
     (dolist (entry entries total)
       (setq total (+ total (tired--entry-size entry))))))
@@ -4921,6 +4940,7 @@ change to a non-directory leaf changes the row, so both need their
 own watch.  A directory that does not collapse skips nothing and
 adds nothing.  A directory that the listing shows keeps its own
 watch when the user inserts it, so the duplicates cost nothing."
+  (declare (side-effect-free t))
   (let (paths)
     (when (hash-table-p tired--collapse-cache)
       (maphash (lambda (_directory result)
@@ -4940,6 +4960,7 @@ list, and so does every directory that a collapsed chain skips,
 because a new sibling there breaks the collapse.  Every expanded
 file joins as well, because a directory watch does not report an
 edit to a file inside that directory."
+  (declare (side-effect-free t))
   (tired--read-set-paths (tired--listing-read-set)))
 
 (defun tired--listing-affected-p (paths)
@@ -4948,6 +4969,7 @@ A listing reads its root, its inserted directories, its expanded
 files and the levels of its collapsed chains.  A changed path
 affects the listing when that set holds the parent directory of the
 path, the path itself, or a directory below it."
+  (declare (side-effect-free t))
   (let ((reads (tired--read-set-paths (tired--listing-read-set))))
     (cl-some
      (lambda (path)
@@ -5081,6 +5103,7 @@ The window point wins when WINDOW is not the selected window, because
 the buffer point of a window that lost the selection lags behind.
 One position feeds the row, the line and the name offset of the
 restore, so they never describe two different points."
+  (declare (side-effect-free t))
   (if (and (window-live-p window)
            (not (eq window (selected-window)))
            (eq (window-buffer window) (current-buffer)))
@@ -5268,6 +5291,7 @@ size hook fires once per changed window of a frame, and it also
 fires when the echo area grows, which leaves the width alone.  A
 window that does not show the listing decides nothing, so it never
 needs a repaint."
+  (declare (side-effect-free t))
   (/= (window-width (tired--width-window window))
       (or tired--name-column-window-width 0)))
 
@@ -5344,7 +5368,7 @@ Both values come from `tired--read-tables'.  An entry compares by
 `equal', so a changed size or modification time of one file makes
 the two tables differ.  `equal' compares two hash tables by identity,
 so each entry table needs a key-by-key pass."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (and (hash-table-p first)
        (hash-table-p second)
        (= (hash-table-count first) (hash-table-count second))
@@ -5359,7 +5383,7 @@ so each entry table needs a key-by-key pass."
 (defun tired--entry-table-equal-p (first second)
   "Return non-nil when the entry tables FIRST and SECOND agree.
 A nil FIRST or SECOND counts as different."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (and (hash-table-p first)
        (hash-table-p second)
        (= (hash-table-count first) (hash-table-count second))
@@ -5664,6 +5688,7 @@ a `line-spacing' value and the font of the frame reach the answer.
 A face that stands taller than the default face still fits fewer
 rows, and `tired--printed-overflow' catches that case after the
 print."
+  (declare (side-effect-free t))
   (let ((height (window-body-height window t))
         (line (with-selected-frame (window-frame window)
                 (default-line-height))))
@@ -6138,6 +6163,7 @@ The record keeps the directory and the name filter, so a jump finds
 the listing as it stood.  A sort state, a fold and an inserted
 subdirectory stay out, because a bookmark names a place and not a
 whole view."
+  (declare (side-effect-free t))
   (list (abbreviate-file-name tired--directory)
         (cons 'handler #'tired-bookmark-jump)
         (cons 'directory tired--directory)
@@ -6286,6 +6312,7 @@ Selected entries outside the visible listing drop out."
 
 (defun tired--narrow-ancestors (paths)
   "Return PATHS plus the directories needed to reach them."
+  (declare (side-effect-free t))
   (let ((root (tired--path-key tired--directory))
         (result (copy-sequence paths)))
     (dolist (path paths)
@@ -6793,6 +6820,7 @@ takes the file back from the browser."
   "Return a command that runs at POSITION and calls COMMAND.
 A context menu click does not move point, so the command moves
 there first and then reads the row at point."
+  (declare (pure t) (side-effect-free t))
   (lambda ()
     (interactive)
     (when (integer-or-marker-p position)

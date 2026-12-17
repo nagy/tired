@@ -156,6 +156,7 @@ owner, so one evaluation serves every listing of that directory."
 STAMP is the stamp of the flake at this redraw.  A `pending' record
 whose job left the queue is stale, because no step will ever fill it,
 so the next redraw starts a new job instead of waiting forever."
+  (declare (side-effect-free t))
   (and record
        (equal (tired-nixos--flake-stamp record) stamp)
        (or (not (eq (tired-nixos--flake-status record) 'pending))
@@ -237,6 +238,7 @@ the row alone cannot explain a flake that evaluated to nothing."
 The row reads like a symbolic link: LINK carries PATH, so the name
 cell prints the arrow and the shortened target, TYPE leaves the size
 cell empty, and every command reads PATH as the file of the row."
+  (declare (side-effect-free t))
   (tired--entry-create
    :name name
    :path path
@@ -249,6 +251,7 @@ cell empty, and every command reads PATH as the file of the row."
 The first row is nil, which prints one blank line between the
 directory listing and the group.  The packages sort by name, because
 the group stands outside `tired--sort-key'."
+  (declare (side-effect-free t))
   (let ((packages (tired-nixos--flake-packages record))
         (rows nil))
     (when (hash-table-p packages)

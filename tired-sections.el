@@ -220,6 +220,7 @@ rows above and below it keep their own lines.")
   "Return a short label for the top-level FORM, or nil.
 The label holds the head symbol plus its first argument when that
 argument is a symbol or a quoted symbol."
+  (declare (pure t) (side-effect-free t))
   (when (consp form)
     (let ((head (car form))
           (argument (cadr form)))
@@ -315,7 +316,7 @@ out too, because it speaks to the byte compiler alone.  A form that
   "Return KIND as a string that carries `font-lock-keyword-face'.
 A row whose source text holds no prefix of its own uses this string,
 so its kind word still reads like a keyword of the major mode."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (propertize (symbol-name kind) 'face 'font-lock-keyword-face))
 
 (defun tired--treesit-collapse-space (string)
@@ -688,6 +689,7 @@ under a type that the file declares above it.
   "Return a hash table from each top-level Go type name to its start.
 The value of a name is the start of its `type_spec' node, so every
 name of one `type' block has its own position."
+  (declare (side-effect-free t))
   (let ((root (treesit-buffer-root-node 'go))
         (table (make-hash-table :test #'equal)))
     (dolist (declaration (and root (treesit-node-children root t)))
@@ -924,6 +926,7 @@ keeps the faces that the buffer fontification gave it."
   "Return the badge strings of the TOML pair VALUE.
 An inline table with `optional = true' earns `[optional]', and one
 with `default-features = false' earns `[no-default]'."
+  (declare (side-effect-free t))
   (when (and value (equal (treesit-node-type value) "inline_table"))
     (delq nil
           (list (when (equal (tired--toml-field-text value "optional") "true")
@@ -997,6 +1000,7 @@ faces that the buffer fontification gave it."
 (defun tired--cargo-member-texts (value)
   "Return the member texts of the TOML array VALUE with their faces.
 VALUE holds the value node of a feature pair."
+  (declare (side-effect-free t))
   (when (and value (equal (treesit-node-type value) "array"))
     (mapcar (lambda (child)
               (tired--toml-unquote (treesit-node-text child)))
@@ -1121,6 +1125,7 @@ declaration."
   "Return the number of rows that DB holds in TABLE.
 A view answers the same query, because SQLite counts its rows on a
 read.  Return nil when the query fails."
+  (declare (side-effect-free t))
   (condition-case nil
       (car (car (sqlite-select
                  db (format "SELECT count(*) FROM %s"
@@ -1211,7 +1216,7 @@ FIELD is one field plist from the `:schema' list of
 `tired-parquet-schema'.  Paint the name, the physical type, the
 logical type and each repetition keyword with its own face, so a
 field row reads like a declaration."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (let ((tokens nil)
         (type (plist-get field :physical))
         (length (plist-get field :type-length))
@@ -1262,7 +1267,7 @@ A LIST or MAP field has no leaf of its own: the format hangs a
 element below that group.  Such a row carries no fact that the
 schema does not already show, so the listing hides it and lifts its
 child one level."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (and parent
        (member (plist-get parent :converted) '("LIST" "MAP"))
        (member (plist-get field :name) '("list" "key_value"))
@@ -1275,7 +1280,7 @@ child one level."
 The root element names the file and not a field, so it stays out.
 A wrapper group stays out too, and every field below it moves up
 one level, so a LIST field reads as its element alone."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (let ((open nil)
         (first t)
         rows)
@@ -1304,6 +1309,7 @@ of rows and of row groups, and the fields of the schema follow, one
 level deeper for every nesting.  A database and a Parquet file have
 no lines, so a section carries a synthetic ordinal.  Return nil when
 the file carries no readable footer."
+  (declare (side-effect-free t))
   (when-let* ((metadata (tired-parquet-schema path))
               (schema (plist-get metadata :schema))
               (rows (plist-get metadata :rows)))
@@ -1445,6 +1451,7 @@ Each member is a plist with `:name', `:size', `:type', `:offset' and
 `:link'.  Read the 512-byte headers, and follow the GNU long-name and
 the pax extended headers that change a name, a size or a link.  The
 buffer must hold the raw bytes of the archive."
+  (declare (side-effect-free t))
   (let ((position (point-min))
         (end (point-max))
         long-name
@@ -1502,7 +1509,7 @@ buffer must hold the raw bytes of the archive."
 (defun tired--tar-member-label (entry)
   "Return the row label for the archive member ENTRY.
 A directory keeps a trailing slash, and a link names its target."
-  (declare (side-effect-free t))
+  (declare (pure t) (side-effect-free t))
   (let ((name (plist-get entry :name))
         (type (plist-get entry :type))
         (link (plist-get entry :link)))
@@ -1516,6 +1523,7 @@ A directory keeps a trailing slash, and a link names its target."
   "Return the section plists of the tar archive in the current buffer.
 A member row carries a synthetic ordinal as its line, because an
 archive has no lines.  Its action extracts the member."
+  (declare (side-effect-free t))
   (let ((line 0))
     (mapcar (lambda (entry)
               (let ((name (plist-get entry :name))

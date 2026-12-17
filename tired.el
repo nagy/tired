@@ -255,6 +255,7 @@ the split runs horizontally or vertically."
   "Return the path that the calling buffer shows.
 In a Tired buffer, the listed directory.  In a buffer that visits a
 file, that file.  Elsewhere, `default-directory'."
+  (declare (side-effect-free t))
   (expand-file-name
    (cond ((derived-mode-p 'tired-mode) tired--directory)
          ((buffer-file-name) (buffer-file-name))

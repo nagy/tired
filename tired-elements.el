@@ -473,6 +473,7 @@ read costs the bytes that the caller asks for and never the whole
 file.  A dissector that reads a
 tail or a header uses this helper, and `tired--elements-read' wraps
 it for a forward walk."
+  (declare (side-effect-free t))
   (when (< start end)
     (with-temp-buffer
       (set-buffer-multibyte nil)
@@ -506,6 +507,7 @@ One C parser reads the whole file in one step, because the scan of a
 byte at a time in Elisp costs about one microsecond per byte.  The
 size bound guards that step, and a file above the bound keeps an
 empty cell."
+  (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.json\\'" path))
     (let* ((attributes (file-attributes path))
@@ -661,6 +663,7 @@ Return `:done' when the file ended, after the last partial line."
 Count the headings that the section tree prints at depth zero, ATX
 and setext alike, and keep a fenced code block out.  Return nil for
 a path without a Markdown suffix, so the next dissector decides."
+  (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.\\(?:md\\|markdown\\)\\'" path))
     (tired--elements-job-create
@@ -780,6 +783,7 @@ Count every record that does not start with `#', the header line
 included, and skip a blank line.  A quoted field may hold a comma or
 a newline, so a `#' inside one never starts a comment.  Return nil
 for a path without a `.csv' suffix, so the next dissector decides."
+  (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.csv\\'" path))
     (tired--elements-job-create
@@ -862,6 +866,7 @@ dissector reads the tail and the start of the footer and never a
 data page.  A codec such as ZSTD touches the pages alone, so it
 never reaches the count.  Return nil for a path without a
 `.parquet' suffix."
+  (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.parquet\\'" path))
     (tired--elements-job-create
@@ -898,6 +903,7 @@ A shown directory already holds its names in its entry table, and a
 directory that the size walk read keeps its count in
 `tired--child-cache', so neither costs a second read.  Return nil
 for a file and for an unreadable directory."
+  (declare (side-effect-free t))
   (when (file-directory-p path)
     (let ((table (and (derived-mode-p 'tired-mode)
                       (tired--table path))))
