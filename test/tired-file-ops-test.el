@@ -306,7 +306,60 @@ The buffer keeps the modified flag that the user set."
               (should (equal (buffer-file-name buffer)
                              (expand-file-name "other/deep/leaf.txt" root)))
               (should (equal (buffer-name buffer) "leaf.txt"))
+              (should (equal (buffer-local-value 'default-directory buffer)
+                             (expand-file-name "other/deep/" root)))
               (should-not (buffer-modified-p buffer)))
+          (kill-buffer buffer))))))
+
+(ert-deftest tired-rename-updates-a-tired-buffer-for-the-directory ()
+  "A directory rename points a Tired listing of it at the new path."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (let* ((old (file-name-as-directory (expand-file-name "sub" root)))
+             (new (file-name-as-directory (expand-file-name "other" root)))
+             (listing (tired-noselect old)))
+        (unwind-protect
+            (progn
+              (tired-test--goto "sub")
+              (tired-rename "other")
+              (with-current-buffer listing
+                (should (equal tired--directory new))
+                (should (equal default-directory new))
+                (should (equal list-buffers-directory new))
+                (should (equal (buffer-name) (tired--buffer-name new)))))
+          (when (buffer-live-p listing)
+            (kill-buffer listing)))))))
+
+(ert-deftest tired-move-takes-a-visiting-buffer-along ()
+  "A move moves the visited path and `default-directory' of its buffer.
+Undo and redo move both back and forward again."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (tired root)
+      (let* ((out (file-name-as-directory (expand-file-name "out" root)))
+             (source (expand-file-name "alpha.txt" root))
+             (target (expand-file-name "alpha.txt" out))
+             (buffer (find-file-noselect source)))
+        (make-directory out)
+        (unwind-protect
+            (progn
+              (with-current-buffer buffer
+                (insert "more"))
+              (tired-test--goto "alpha.txt")
+              (tired-move out)
+              (should (equal (buffer-file-name buffer) target))
+              (should (equal (buffer-local-value 'default-directory buffer)
+                             out))
+              (should (buffer-modified-p buffer))
+              (tired-undo)
+              (should (equal (buffer-file-name buffer) source))
+              (should (equal (buffer-local-value 'default-directory buffer)
+                             root))
+              (tired-redo)
+              (should (equal (buffer-file-name buffer) target))
+              (should (equal (buffer-local-value 'default-directory buffer)
+                             out)))
           (kill-buffer buffer))))))
 
 (ert-deftest tired-rename-keeps-the-selection ()

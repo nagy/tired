@@ -157,11 +157,6 @@
 (autoload 'tired-redo "tired-file-ops"
   "Redo the last Tired file operation that undo reversed." t)
 
-(defun tired--buffer-name (directory)
-  "Return the Tired buffer name for DIRECTORY."
-  (declare (side-effect-free t))
-  (format "Tired: %s" (abbreviate-file-name directory)))
-
 ;;;###autoload
 (defun tired-noselect (directory)
   "Return a Tired buffer for DIRECTORY, without selecting it.

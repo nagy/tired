@@ -1356,6 +1356,91 @@ rename to: a name of `~' stays a name here, while
     (or (equal path parent)
         (string-prefix-p (file-name-as-directory parent) path))))
 
+(defun tired--path-rebase (path from to)
+  "Return PATH with the prefix FROM replaced by TO.
+Return PATH unchanged when it does not lie below FROM.  The result
+is an absolute path without a trailing slash."
+  (declare (side-effect-free t))
+  (let ((key (tired--path-key path))
+        (from (tired--path-key from))
+        (to (tired--path-key to)))
+    (cond
+     ((equal key from) to)
+     ((string-prefix-p (file-name-as-directory from) key)
+      (concat (file-name-as-directory to)
+              (substring key (length (file-name-as-directory from)))))
+     (t path))))
+
+(defun tired--buffer-name (directory)
+  "Return the Tired buffer name for DIRECTORY."
+  (declare (side-effect-free t))
+  (format "Tired: %s" (abbreviate-file-name directory)))
+
+(defun tired--rebase-open-key (kind key from to)
+  "Return KIND's KEY rebased from FROM to TO."
+  (declare (side-effect-free t))
+  (let* ((branch (car key))
+         (identity (cdr key))
+         (new-branch
+          (if (consp branch)
+              (let ((path (tired--path-rebase (cdr branch) from to)))
+                (if (equal path (cdr branch))
+                    branch
+                  (cons (car branch) path)))
+            branch))
+         (new-identity
+          (pcase kind
+            ((or 'inserted 'expanded)
+             (tired--path-rebase identity from to))
+            ('folded
+             (cons (tired--path-rebase (car identity) from to)
+                   (cdr identity)))
+            (_ identity))))
+    (cons new-branch new-identity)))
+
+(defun tired--rename-open-paths (from to)
+  "Rewrite the open paths below FROM to TO in the current buffer."
+  (dolist (kind '(inserted expanded folded))
+    (let ((table (tired--open-table kind)))
+      (when (hash-table-p table)
+        (let (changes)
+          (maphash (lambda (key value)
+                     (let ((new-key (tired--rebase-open-key kind key from to)))
+                       (unless (equal new-key key)
+                         (push (list key new-key value) changes))))
+                   table)
+          (dolist (change changes)
+            (remhash (nth 0 change) table)
+            (puthash (nth 1 change) (nth 2 change) table)))))))
+
+(defun tired--rename-tired-buffers (from to)
+  "Point every Tired buffer listing FROM or below at TO.
+Update each buffer's directory, `default-directory',
+`list-buffers-directory', open paths and buffer name, as
+`dired-rename-subdir' does for Dired buffers.  Skip a buffer with
+an open name edit, because its printed rows and edit regions still
+belong to the old directory.  Leave the listing refresh to the
+caller."
+  (let ((from (tired--path-key from))
+        (to (tired--path-key to)))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (and (derived-mode-p 'tired-mode)
+                   tired--directory
+                   (not tired--name-edit)
+                   (tired--path-under-p tired--directory from))
+          (let ((directory
+                 (file-name-as-directory
+                  (tired--path-rebase tired--directory from to))))
+            (tired--rename-open-paths from to)
+            (setq tired--directory directory
+                  default-directory directory
+                  list-buffers-directory directory)
+            (let ((name (tired--buffer-name directory)))
+              (unless (or (equal name (buffer-name))
+                          (get-buffer name))
+                (rename-buffer name)))))))))
+
 (defun tired--in-narrow-p (entry)
   "Return non-nil when ENTRY is inside the narrow snapshot."
   (declare (side-effect-free t))

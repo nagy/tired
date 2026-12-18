@@ -60,10 +60,12 @@
 ;;   path.  `tired--undo-restore' reads the opposite order, (TRASH .
 ;;   ORIGINAL), and swallows an error, so undo survives a half-moved
 ;;   journal.
-;; - `tired-rename' reads the row at point alone and renames the buffer
-;;   that visits the path through `tired--rename-visiting-buffers'.  The
-;;   helper calls `set-visited-file-name', never `rename-buffer', so
-;;   `uniquify' shapes a taken name.  No other command reaches it.
+;; - `tired--rename-visiting-buffers' points every file-visiting buffer
+;;   at the new path and points Tired buffers listing a renamed
+;;   directory at the new directory, as `dired-rename-file' and
+;;   `dired-rename-subdir' do.  The file helper calls
+;;   `set-visited-file-name', never `rename-buffer', so `uniquify'
+;;   shapes a taken name, and `default-directory' follows the file.
 ;; - `tired-copy' and `tired-move' read their destination from another
 ;;   Tired window through `tired--other-tired-directory' when
 ;;   `tired-dwim-target' holds.
@@ -182,14 +184,16 @@ action on `tired--undo-actions' for `tired-undo'."
   :group 'tired)
 
 (defcustom tired-rename-visiting-buffer t
-  "When non-nil, `tired-rename' renames the buffer that visits a path.
-The buffer of a renamed file takes the new name through
+  "When non-nil, file commands follow a moved or renamed path.
+The buffer of a renamed or moved file takes the new name through
 `set-visited-file-name', as `dired-rename-file' does, and the
 buffer of a file below a renamed directory takes the new directory
-prefix, as `dired-rename-subdir' does.  A name that another buffer
-holds becomes unique with a suffix such as `<2>', and `uniquify'
-shapes that name when the library holds.  A nil value leaves every
-buffer name as it stands."
+prefix, as `dired-rename-subdir' does.  `default-directory' follows
+the file.  A Tired buffer that lists a moved directory or a
+directory below it points at the new directory.  A file buffer
+name that another buffer holds becomes unique with a suffix such as
+`<2>', and `uniquify' shapes that name when the library holds.  A
+nil value leaves every buffer name and directory as they stand."
   :type 'boolean
   :group 'tired)
 
@@ -361,18 +365,21 @@ that the caller refreshed itself, as `tired--apply-to-targets' does."
   "Point the buffer that visits PATH at TARGET.
 Do nothing while no buffer visits PATH.  Pass ALONG-WITH-FILE, so
 `set-visited-file-name' keeps the modification time that the buffer
-read, as `dired-rename-file' does."
+read, as `dired-rename-file' does.  Skip the query, because the old
+path already left the disk and a prompt would leave the buffer
+pointing at it."
   (let ((buffer (get-file-buffer path)))
     (when buffer
       (with-current-buffer buffer
-        (set-visited-file-name target nil t)))))
+        (set-visited-file-name target t t)))))
 
 (defun tired--rename-subtree-buffers (path target)
   "Rewrite the directory PATH to TARGET in every buffer below PATH.
 Keep the modified flag of each buffer, as `dired-rename-subdir'
 does, and skip a buffer that visits the renamed directory itself,
 because a directory name is no visited file, and an indirect
-buffer, because `set-visited-file-name' refuses one."
+buffer, because `set-visited-file-name' refuses one.  Also point
+Tired buffers listing PATH or a directory below at TARGET."
   (let ((from (file-name-as-directory (expand-file-name path)))
         (to (file-name-as-directory (expand-file-name target))))
     (dolist (buffer (buffer-list))
@@ -386,18 +393,24 @@ buffer, because `set-visited-file-name' refuses one."
               (let ((modified (buffer-modified-p)))
                 (set-visited-file-name
                  (expand-file-name (substring name (length from)) to))
-                (set-buffer-modified-p modified)))))))))
+                (set-buffer-modified-p modified)))))))
+    (tired--rename-tired-buffers path target)))
 
 (defun tired--rename-visiting-buffers (path target)
-  "Rename every buffer that visits PATH to TARGET.
+  "Rename every buffer associated with PATH to TARGET.
 PATH names a file or a directory.  Run the function after the move
 of the disk, so TARGET exists and decides the branch.  A buffer
 that visits a path below a renamed directory takes the new prefix
 through `tired--rename-subtree-buffers', and every other buffer
-takes the new name through `tired--rename-file-buffer'."
-  (if (file-directory-p target)
-      (tired--rename-subtree-buffers path target)
-    (tired--rename-file-buffer path target)))
+takes the new name through `tired--rename-file-buffer'.  A Tired
+buffer that lists a renamed directory or a directory below it takes
+the new directory prefix, and its buffer name changes when the new
+name is free, as `dired-rename-subdir' does.  Do nothing when
+`tired-rename-visiting-buffer' is nil."
+  (when tired-rename-visiting-buffer
+    (if (file-directory-p target)
+        (tired--rename-subtree-buffers path target)
+      (tired--rename-file-buffer path target))))
 
 (defun tired--surviving-row-above (row doomed)
   "Return the nearest row above ROW that the command keeps.
@@ -553,8 +566,15 @@ Return the number of paths that moved."
     restored))
 
 (defun tired--undo-move (moved trashed)
-  "Move every MOVED pair back, put TRASHED paths back and return the count."
-  (let ((restored (tired--undo-restore moved)))
+  "Move every MOVED pair back, put TRASHED paths back and return the count.
+Point the buffers associated with each path that moved at its old
+name."
+  (let ((restored 0))
+    (dolist (pair moved)
+      (when (ignore-errors (tired--restore-path (car pair) (cdr pair)))
+        (setq restored (1+ restored))
+        (ignore-errors
+          (tired--rename-visiting-buffers (car pair) (cdr pair)))))
     (setq restored (+ restored (tired--undo-restore trashed)))
     (tired--refresh-buffers)
     restored))
@@ -564,10 +584,15 @@ Return the number of paths that moved."
 Each pair holds the destination and the source of one move, so the
 trashed pairs run first and free the destination of the entries.
 MOVED runs child first, because a restored parent holds a restored
-child until the child moves out.  Return the number of paths that
-moved."
-  (let ((restored (+ (tired--move-pairs trashed)
-                     (tired--move-pairs (reverse moved)))))
+child until the child moves out.  Point the buffers associated with
+each path that moved at its new name.  Return the number of paths
+that moved."
+  (let ((restored (tired--move-pairs trashed)))
+    (dolist (pair (reverse moved))
+      (when (tired--move-path (cdr pair) (car pair))
+        (setq restored (1+ restored))
+        (ignore-errors
+          (tired--rename-visiting-buffers (cdr pair) (car pair)))))
     (tired--refresh-buffers)
     restored))
 
@@ -800,21 +825,24 @@ command changes the disk.  The move never calls a shell."
      "Moved" (abbreviate-file-name (directory-file-name directory))
      (lambda (path)
        (let* ((target (gethash path plan))
-              (previous (unless (equal (directory-file-name path)
-                                       (directory-file-name target))
+              (same (equal (directory-file-name path)
+                           (directory-file-name target)))
+              (previous (unless same
                           (tired--replace-with-trash target))))
          (when previous
            (push (cons previous target) trashed))
          (condition-case err
-             (unless (equal (directory-file-name path)
-                            (directory-file-name target))
+             (unless same
                (rename-file path target))
            (error
             (when previous
               (setq trashed (delete (assoc previous trashed) trashed))
               (ignore-errors (tired--restore-path previous target)))
             (signal err)))
-         (push (cons target path) moved)))
+         (push (cons target path) moved)
+         (unless same
+           (ignore-errors
+             (tired--rename-visiting-buffers path target)))))
      sources
      nil
      (append sources targets))
@@ -889,13 +917,13 @@ name edit holds the buffer text."
            (lambda () (tired--undo-move moved trashed))
            (lambda () (tired--redo-move moved trashed)))
           (let ((buffer-error nil))
-            (when tired-rename-visiting-buffer
-              (condition-case err
-                  (tired--rename-visiting-buffers path target)
-                (error
-                 (setq buffer-error (error-message-string err)))))
+            (condition-case err
+                (tired--rename-visiting-buffers path target)
+              (error
+               (setq buffer-error (error-message-string err))))
             (tired-refresh)
             (tired--goto-path target)
+            (tired--refresh-buffers (current-buffer) (list path target))
             (message "Renamed %s to %s%s" old name
                      (if buffer-error
                          (format " (buffer not updated: %s)" buffer-error)
@@ -1214,6 +1242,8 @@ that failed.  One undo action holds the whole commit, so
                     (push (cons previous target) trashed))
                   (rename-file path target)
                   (setq renamed t)
+                  (ignore-errors
+                    (tired--rename-visiting-buffers path target))
                   (push (cons target path) renames)
                   (push entry settled)
                   (setq done (1+ done)))
@@ -1246,6 +1276,10 @@ that failed.  One undo action holds the whole commit, so
               (tired-refresh))
           (tired-name-edit-mode -1)
           (tired-refresh))
+        (when renames
+          (tired--refresh-buffers
+           (current-buffer)
+           (append (mapcar #'car renames) (mapcar #'cdr renames))))
         (tired--report-operation "Renamed" nil done failures)))))
 
 (defun tired--record-delete (trashed)
