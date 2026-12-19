@@ -1933,8 +1933,7 @@ repeat names one branch."
 (defun tired--inserted-directories ()
   "Return the directories whose children the listing shows.
 One directory answers once, however many printed copies expand it,
-because the size walks, the watches and the mode line count a
-path."
+because the size walks and the watches count a path."
   (declare (side-effect-free t))
   (tired--open-paths 'inserted))
 
@@ -4118,9 +4117,6 @@ an ordinary listing shows no bracket group at all."
             parts))
     (when tired--narrowed
       (push "narrowed" parts))
-    (let ((directories (tired--inserted-directories)))
-      (when directories
-        (push (format "%d inserted" (length directories)) parts)))
     (let ((files (tired--expanded-files)))
       (when files
         (push (format "%d expanded" (length files)) parts)))
