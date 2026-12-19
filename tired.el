@@ -113,10 +113,10 @@
 ;; `:kind'.  Org files yield headings, Emacs Lisp files yield top-level
 ;; forms, Rust, Python and Markdown files yield items through
 ;; tree-sitter, Cargo manifests yield the four dependency and feature
-;; tables, and
-;; SQLite databases yield tables and columns through the built-in
-;; `sqlite' support.  TAB expands a file row, and TAB on a section row
-;; folds that section.
+;; tables, SQLite databases yield tables and columns through the
+;; built-in `sqlite' support, Parquet files yield their schema, and
+;; PMTiles archives yield their vector layers.  TAB expands a file row,
+;; and TAB on a section row folds that section.
 ;;
 ;; The Elements column counts the items that a row holds.  A redraw
 ;; prints the cached number and queues the rest, so one global idle

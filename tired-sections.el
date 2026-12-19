@@ -23,7 +23,7 @@
 
 ;; The section handlers that turn one file into `tired-section'
 ;; structs: Org, Emacs Lisp, Rust, Python, Go, Markdown, Cargo, SQLite,
-;; Parquet and tar.  The framework that calls a handler stays in
+;; Parquet, PMTiles and tar.  The framework that calls a handler stays in
 ;; `tired-core', so a new handler costs one rule in
 ;; `tired-file-handlers'.
 ;;
@@ -108,6 +108,12 @@
 ;;   file never moves the depth count.  A placed unit takes its own row,
 ;;   because KiCad writes one symbol node per unit, and a virtual symbol
 ;;   whose reference starts with `#' stands for a net and stays out.
+;; - The PMTiles handler names itself in `tired-section-path-handlers',
+;;   because the metadata range sits wherever the header names it and a
+;;   whole-archive copy would cost one buffer per byte of tile data.
+;;   The reader stays in `tired-pmtiles', so this file holds the labels
+;;   alone.  A vector layer has no line in the archive, so each row takes
+;;   a synthetic ordinal.
 
 ;;; Code:
 
@@ -115,6 +121,7 @@
 (require 'subr-x)
 (require 'tired-core)
 (require 'tired-parquet)
+(require 'tired-pmtiles)
 
 ;; This user option lives in `treesit', which loads at run time.  A plain
 ;; `defvar' marks the variable special, so a binding stays dynamic and
@@ -1337,6 +1344,21 @@ the file carries no readable footer."
                             'column))
               sections))
       (nreverse sections))))
+
+(defun tired-file-sections-pmtiles (path)
+  "Return the vector layers of the PMTiles archive at PATH as sections.
+The handler reads the header and metadata range itself, so
+`tired-section-path-handlers' keeps the whole archive out of a
+buffer.  Each vector layer takes one row at level zero, named by its
+id.  A PMTiles archive has no lines, so a section carries a synthetic
+ordinal.  Return nil when PATH holds no readable vector layers."
+  (let ((line 0))
+    (mapcar (lambda (layer)
+              (list :label layer
+                    :line (setq line (1+ line))
+                    :level 0
+                    :kind 'table))
+            (tired-pmtiles-vector-layers path))))
 
 (defconst tired--tar-block 512
   "Size of one tar header block and of one tar data block.")

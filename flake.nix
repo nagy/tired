@@ -61,10 +61,13 @@
               ]))
             ];
 
-            # The archive tests compress a fixture with zstd and read it back
-            # through jka-compr, so the tool is on `PATH` for `checkPhase` and
-            # nowhere else.
-            checkInputs = [ pkgs.zstd ];
+            # The archive tests compress fixtures with gzip and zstd, and the
+            # PMTiles tests guard a gzip stream, so both tools are on `PATH`
+            # for `checkPhase` and nowhere else.
+            checkInputs = [
+              pkgs.gzip
+              pkgs.zstd
+            ];
 
             # ERT only loads the suites, so the warning-free bar over them
             # needs the compile step.
@@ -74,6 +77,7 @@
             # and evil arrive through `buildRequires'.
             devShell.extraPackages = [
               pkgs.git
+              pkgs.gzip
               pkgs.zstd
             ];
           };

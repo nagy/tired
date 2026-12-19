@@ -30,8 +30,11 @@ reasons.
 - `tired-parquet.el` — the Thrift compact reader, the Parquet footer
   location, the `FileMetaData` and `SchemaElement` readers, and the
   schema tree that a footer carries
+- `tired-pmtiles.el` — the PMTiles header, metadata range and vector
+  layer reader
 - `tired-sections.el` — the Org, Emacs Lisp, Rust, Python, Go,
-  Markdown, Cargo, KiCad schematic, SQLite, Parquet and tar handlers
+  Markdown, Cargo, KiCad schematic, SQLite, Parquet, PMTiles and tar
+  handlers
 - `tired-elements.el` — the Elements column, its dissector hook and the
   global count caches
 - `tired-file-ops.el` — copy, move, rename, delete, undo and redo, mkdir,
@@ -44,9 +47,10 @@ reasons.
 - `test/` — the ERT suites.  `tired-test-helper.el` holds the shared
   fixtures, helpers and setup, and `tired-core-test.el`,
   `tired-sections-test.el`, `tired-elements-test.el`,
-  `tired-parquet-test.el`, `tired-file-ops-test.el`,
-  `tired-export-test.el`, `tired-evil-test.el` and
-  `tired-nixos-test.el` give one suite per library
+  `tired-parquet-test.el`, `tired-pmtiles-test.el`,
+  `tired-file-ops-test.el`, `tired-export-test.el`,
+  `tired-evil-test.el` and `tired-nixos-test.el` give one suite per
+  library
 - `flake.nix`, `README.org`, `GLOSSARY.md`, `docs/adr/`, `LICENSE`
 
 Each library keeps a "Design notes" list in its `;;; Commentary:`.  Read
@@ -58,7 +62,7 @@ that span more than one file.
 ```sh
 nix build                       # package
 nix flake check                 # package + ERT suite + lint, relint and treefmt
-nix develop                     # Emacs with evil and the grammars, git, zstd
+nix develop                     # Emacs with evil and the grammars, git, gzip, zstd
 nix fmt                         # nixfmt only
 emacs --batch -L . -L test --eval '(setq byte-compile-error-on-warn t)' \
   -f batch-byte-compile *.el test/*.el
@@ -74,10 +78,10 @@ first, because the flake sources take git-tracked files alone.
   part.  The flake sets only what the header cannot: `buildRequires` holds
   evil and the tree-sitter Rust, Python, Go, Markdown and TOML grammars, so
   the wrapper's `treesit-extra-load-path` reaches the suite and a missing
-  grammar skips its test instead of failing.  `checkInputs` puts `zstd` on
-  the `PATH` of `checkPhase` for the archive fixtures, and `tests.byteCompile`
-  compiles the suites with warnings as errors.  `packageRequires` stays empty,
-  so the metadata names no elisp dependency.
+  grammar skips its test instead of failing.  `checkInputs` puts `gzip` and
+  `zstd` on the `PATH` of `checkPhase` for the archive and PMTiles fixtures,
+  and `tests.byteCompile` compiles the suites with warnings as errors.
+  `packageRequires` stays empty, so the metadata names no elisp dependency.
 - The style gate is the part's `checks.lint`: `package-lint` on `tired.el` and
   `test/*.el` and `checkdoc` over every library and suite.  `checks.relint`
   is this repository's own, because the part runs no third program: it feeds
@@ -91,11 +95,12 @@ first, because the flake sources take git-tracked files alone.
 
 ## Architecture
 
-Dependencies point one way: `tired-queue` and `tired-parquet` require
-no sibling, `tired-core` requires `tired-queue`, `tired-sections`,
-`tired-elements`, `tired-file-ops` and `tired-export` require
-`tired-core`, `tired-sections` and `tired-elements` also require
-`tired-parquet`, and `tired` requires the last five.  `tired-evil`
+Dependencies point one way: `tired-queue`, `tired-parquet` and
+`tired-pmtiles` require no sibling, `tired-core` requires
+`tired-queue`, `tired-sections`, `tired-elements`, `tired-file-ops`
+and `tired-export` require `tired-core`, `tired-sections` and
+`tired-elements` also require `tired-parquet` and `tired-pmtiles`, and
+`tired` requires the last five.  `tired-evil`
 and `tired-nixos` require `tired`.  A call into
 another library takes a `declare-function`, so no load-time dependency
 forms, and a variable of another library takes a `defvar` with no
@@ -231,9 +236,11 @@ when it runs.
   buffer of every other handler with the whole file, and a handler in
   that list gets the empty buffer and reads the bytes it wants from the
   path.  The Parquet handler reads the footer at the end of the file,
-  so the copy would cost a megabyte per megabyte of it.  The variable
-  holds symbols and `tired--call-handler` compares them with `memq`, so
-  a handler of another package joins the list by name.
+  and the PMTiles handler reads the 127-byte header and the metadata
+  range that the header names, so either copy would cost a megabyte per
+  megabyte of the file.  The variable holds symbols and
+  `tired--call-handler` compares them with `memq`, so a handler of
+  another package joins the list by name.
 
 - A collapsed row answers the `filename` thing one chain component at
   a time: `tired--filename-at-point` and `tired--name-bounds` split the
@@ -393,6 +400,10 @@ before you write a test.
   so a test states the schema it wants.  The footer builder writes the
   row groups as empty structs, and a test of the early stop writes the
   list header alone.
+- A PMTiles fixture is a 127-byte header and a metadata section that
+  `tired-test--pmtiles-content' builds, so a test chooses the metadata
+  and its compression code.  The builder places the metadata at the
+  offset that the header names, 127 by default.
 - `tired-test--with-trash` binds a private trash, an empty undo stack,
   an empty redo stack and an empty `tired-undo-push-functions`.  Use it
   to remove or replace a path.
@@ -411,6 +422,7 @@ before you write a test.
 | `nixos.el` | optional | `tired-nixos.el` calls `nixos-flake-package-paths` behind an `fboundp` guard, and `packageRequires` stays empty. |
 | tree-sitter grammars (Rust, Python, Go, Markdown, TOML) | test only | `checkInputs` gives `checkPhase` its grammars. A missing grammar skips its test. |
 | `zstd` | test only | Puts `zstd` on the path for the archive fixtures. |
+| `gzip` | optional | A gzip PMTiles metadata range above the DEFLATE ratio guard runs `gzip` with a bounded output and a timeout. `checkInputs` supplies it for the tests. |
 
 ## Workflow
 

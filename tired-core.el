@@ -877,6 +877,7 @@ path, so open, rename, copy, move and export keep the true target."
     ("\\.tar\\'" . tired-file-sections-tar)
     ("\\.tar\\.\\(?:gz\\|zst\\)\\'" . tired-file-sections-tar)
     ("\\.parquet\\'" . tired-file-sections-parquet)
+    ("\\.pmtiles\\'" . tired-file-sections-pmtiles)
     ("\\.\\(?:db\\|sqlite\\|sqlite3\\)\\'" . tired-file-sections-sqlite))
   "Alist of regexp to a function that extracts sections from a file.
 The regexp matches the absolute file name, and the first match wins.
@@ -890,7 +891,8 @@ means the file has no sections.  A handler named in
 `tired-section-path-handlers' gets the empty buffer instead."
   :type '(alist :key-type regexp :value-type function))
 
-(defcustom tired-section-path-handlers '(tired-file-sections-parquet)
+(defcustom tired-section-path-handlers
+  '(tired-file-sections-parquet tired-file-sections-pmtiles)
   "Handlers that read the file from its name alone.
 `tired-file-sections' fills the buffer of a handler with the file
 contents before it calls the handler, because a parser that the
@@ -899,7 +901,9 @@ reads the bytes that it wants itself, so the buffer stays empty and
 a large file costs neither the read nor the memory of a copy of
 itself.  The Parquet handler reads the footer at the end of a file,
 so a whole-file copy would cost a megabyte per megabyte for
-nothing."
+nothing.  The PMTiles handler reads the 127-byte header and the
+metadata range that the header names, so a large archive costs no
+copy of its tile data."
   :type '(repeat function))
 
 (defcustom tired-section-file-size-limit nil

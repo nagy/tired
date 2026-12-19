@@ -365,6 +365,44 @@ The header row counts, and a blank line stays out."
   "A footer that ends before field 3 has no count."
   (should-not (tired--parquet-count (unibyte-string #x15 #x02 #x00))))
 
+;;; PMTiles
+
+(ert-deftest tired-elements-pmtiles-counts-the-vector-layers ()
+  "A PMTiles file counts its vector layers without reading the tiles."
+  (tired-test--with-fixture
+    (tired-test--pmtiles-write
+     "a.pmtiles"
+     "{\"vector_layers\":[{\"id\":\"roads\"},{\"id\":\"water\"}]}")
+    (let ((tired-elements-sync-limit 0))
+      (tired root)
+      (tired-test--flush-elements))
+    (should (= 2 (tired--elements-value (tired-test--entry "a.pmtiles"))))
+    (should (equal "2" (tired-test--elements-cell "a.pmtiles")))))
+
+(ert-deftest tired-elements-pmtiles-keeps-a-foreign-file-out ()
+  "A foreign or layerless file keeps an empty cell."
+  (tired-test--with-fixture
+    (tired-test--write-bytes "a.pmtiles" "PMTiles")
+    (tired-test--pmtiles-write "b.pmtiles" "{\"name\":\"raster\"}")
+    (tired root)
+    (tired-test--flush-elements)
+    (should-not (tired--elements-value (tired-test--entry "a.pmtiles")))
+    (should-not (tired--elements-value (tired-test--entry "b.pmtiles")))))
+
+(ert-deftest tired-elements-pmtiles-stops-at-its-dissector ()
+  "A layerless PMTiles file does not reach the section fallback."
+  (tired-test--with-fixture
+    (tired-test--write-bytes "a.pmtiles" "PMTiles")
+    (let ((calls 0))
+      (cl-letf (((symbol-function 'tired-file-sections)
+                 (lambda (&rest _)
+                   (setq calls (1+ calls))
+                   nil)))
+        (tired root)
+        (tired-test--flush-elements))
+      (should (= 0 calls))
+      (should-not (tired--elements-value (tired-test--entry "a.pmtiles"))))))
+
 ;;; The chunk size
 
 (ert-deftest tired-elements-dissectors-survive-a-chunk-boundary ()

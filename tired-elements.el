@@ -71,6 +71,13 @@
 ;;   `PARE' marks an encrypted footer that the dissector refuses.
 ;; - A range read passes BEG first and END second.
 ;;   `tired--elements-read-range' wraps the call.
+;; - A PMTiles archive counts its vector layers by reading the 127-byte
+;;   header and the metadata range alone.  A dedicated dissector avoids
+;;   the whole-file size gate of the section fallback, which would reject
+;;   a 503 MB archive that costs a few hundred bytes to read.  A
+;;   recognized `.pmtiles' path returns a job even when its metadata has
+;;   no layers, so the hook stops and the section fallback does not parse
+;;   the archive again.
 ;; - The count follows the section tree: the first section or heading
 ;;   sets the top level, so the number equals the rows that print at
 ;;   depth zero.
@@ -84,6 +91,7 @@
 
 (require 'tired-core)
 (require 'tired-parquet)
+(require 'tired-pmtiles)
 
 (defcustom tired-elements-functions
   '(tired-elements-directory
@@ -91,6 +99,7 @@
     tired-elements-markdown
     tired-elements-csv
     tired-elements-parquet
+    tired-elements-pmtiles
     tired-elements-sections)
   "Abnormal hook that counts the elements of one path.
 Each function receives the absolute file name and returns nil when
@@ -102,9 +111,10 @@ directory, `tired-elements-json' counts a top-level JSON container in
 one `json-parse-buffer' step,
 `tired-elements-markdown' counts the top-level Markdown headings,
 `tired-elements-csv' counts the uncommented rows of a CSV file,
-`tired-elements-parquet' reads the row count of a Parquet footer, and
-`tired-elements-sections' counts the sections at depth zero of any
-other file that a handler claims."
+`tired-elements-parquet' reads the row count of a Parquet footer,
+`tired-elements-pmtiles' counts the vector layers of a PMTiles
+archive, and `tired-elements-sections' counts the sections at depth
+zero of any other file that a handler claims."
   :type 'hook
   :group 'tired)
 
@@ -874,6 +884,27 @@ never reaches the count.  Return nil for a path without a
      :state (tired--parquet-state-create :phase 'tail))))
 
 ;;; Sections
+
+(defun tired--elements-pmtiles-step (job)
+  "Count the vector layers of the PMTiles file of JOB.
+Set the count to nil when the metadata has no readable layers."
+  (let ((layers (tired-pmtiles-vector-layers (tired--elements-job-path job))))
+    (setf (tired--elements-job-count job)
+          (and layers (length layers)))
+    :done))
+
+(defun tired-elements-pmtiles (path)
+  "Return a job that counts the vector layers of PATH.
+The dissector reads the 127-byte header and the metadata range alone,
+so a large archive costs no directory or tile read.  Return nil for a
+path without a `.pmtiles' suffix.  A recognized path returns a job
+even when its metadata has no layers, so the hook stops and the
+section fallback does not parse the archive again."
+  (when (let ((case-fold-search t))
+          (string-match-p "\\.pmtiles\\'" path))
+    (tired--elements-job-create
+     :step #'tired--elements-pmtiles-step
+     :state nil)))
 
 (defun tired-elements-sections (path)
   "Return the number of top-level sections of PATH, or nil.

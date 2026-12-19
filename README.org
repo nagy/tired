@@ -6,7 +6,8 @@ Tired is a tree-oriented directory editor for Emacs.  It combines
 Dired-like file operations with expandable directory trees and
 structured outlines of files.  A listing can show Org headings, Emacs
 Lisp forms, Rust, Python and Go definitions, SQLite tables, Parquet
-schemas, tar members, and more, next to the files that hold them.
+schemas, PMTiles vector layers, tar members, and more, next to the
+files that hold them.
 
 Tired requires Emacs 31.1 or later.
 
@@ -15,8 +16,8 @@ Tired requires Emacs 31.1 or later.
 - Expand directories in place, one level at a time, and collapse a
   single-child directory chain into one row
 - Expand a file into a navigable outline: Org, Emacs Lisp, Rust,
-  Python, Go, Markdown, Cargo, SQLite, Parquet, KiCad schematics and
-  tar archives
+  Python, Go, Markdown, Cargo, SQLite, Parquet, PMTiles, KiCad
+  schematics and tar archives
 - Select files, act on the region, and copy, move, rename, delete,
   create or edit names without a confirmation prompt
 - Delay deletion, keep removed and replaced paths in a session trash,
@@ -56,6 +57,7 @@ Some features use an optional program or library:
 | SQLite sections                 | Emacs built with SQLite support      |
 | =tired-magit-status=            | =magit=                              |
 | Reading a =.tar.zst= archive    | =zstd= on =exec-path=                |
+| Large gzip PMTiles metadata     | =gzip= on =exec-path=                |
 
 A missing tree-sitter grammar leaves the file row plain.  The rest of
 the listing stays available.
@@ -74,8 +76,8 @@ A two-minute tour:
 1. Move with =n= and =p=.  Press =TAB= on a directory to insert its
    children, and =TAB= again to remove them.  Press =^= to open the
    parent directory.
-2. Press =TAB= on an Org, Emacs Lisp, source, SQLite or archive file
-   to show its sections.  The rows below are an example, not a
+2. Press =TAB= on an Org, Emacs Lisp, source, SQLite, Parquet,
+   PMTiles or archive file to show its sections.  The rows below are an example, not a
    separate outline buffer:
 
    #+begin_src text
@@ -783,6 +785,7 @@ items that a row holds:
 | Markdown file                 | The headings at the top level of the tree   |
 | CSV file                      | The rows that do not start with `#`, the header included |
 | Parquet file                  | The rows of its footer, never a data page   |
+| PMTiles file                  | The vector layers in its metadata           |
 | Any other file with a handler | The sections that print at depth zero       |
 | Section row                   | The count that its handler read, or nothing |
 
@@ -800,10 +803,10 @@ and stops at the row count.  It reads no data page, so a page codec
 such as ZSTD never reaches the number, and two range reads fill the
 cell.  Every other file with a handler counts through that
 handler: Org top-level headings, Emacs Lisp top-level forms, Rust
-and Python items, Cargo tables, and SQLite tables and views.  A file
-without a
-handler keeps an empty cell, and so does a remote path, because every
-read there costs a network round trip.
+and Python items, Cargo tables, SQLite tables and views, and PMTiles
+vector layers.  A file without a handler keeps an empty cell, and so
+does a remote path, because every read there costs a network round
+trip.
 
 A section row prints the number that its handler read for it, because a
 section is not a file and a count of files never reaches it.  The
@@ -1356,7 +1359,7 @@ on =TAB=.  A fold hides the rows that the section holds, and no row
 that sits outside it, so a method stays visible when a function above
 it folds.
 
-Eleven handlers ship with the package:
+Twelve handlers ship with the package:
 
 - Org (=.org=) :: Every heading, indented by its outline level,
   colored as =org-mode= colors the title.
@@ -1393,6 +1396,13 @@ Eleven handlers ship with the package:
   its repetition.  A struct or a list nests its fields one level
   deeper, and the group that the format inserts for a list or a map
   stays out, so a list field reads as its element alone.
+- PMTiles (=.pmtiles=) :: One row per vector layer, named by its
+  =id=.  The reader reads the 127-byte header and the metadata range
+  that the header names, so the tile data never enters memory.  A
+  none-compressed metadata section works without an external program.
+  A small gzip stream uses Emacs' built-in decompressor and falls back
+  to =gzip= when the built-in refuses it; a larger gzip stream runs
+  =gzip= with an output cap and a timeout.  Brotli and zstd stay out.
 - Cargo (=Cargo.toml=) :: The =features=, =dependencies=,
   =dev-dependencies= and =build-dependencies= tables, with their
   entries one level deeper.  A key and a version carry the face of
@@ -1407,11 +1417,12 @@ Eleven handlers ship with the package:
 
 =RET= on a section row visits the file at the section line.  A section
 row leaves the size, the date and the mode empty.  The SQLite and
-Parquet handlers fill their Elements cell with a row count, the row
-count of the table and the row count of the file.  A SQLite section
-opens the table in =sqlite-mode= instead, because a database has no
-lines, and a Parquet section visits the binary file at a line that has
-no meaning.
+Parquet handlers fill their section rows' Elements cell with a row
+count, the row count of the table and the row count of the file, and
+a PMTiles file row counts its vector layers.  A SQLite section opens
+the table in =sqlite-mode= instead, because a database has no lines,
+and a Parquet or PMTiles section visits the binary file at a line that
+has no meaning.
 
 =RET= on an org heading also narrows the visited buffer to that
 subtree, so only the heading and its children show.  Use =C-x n w=
@@ -1487,11 +1498,12 @@ the file from its name alone.  Every other handler runs in a buffer
 that the framework filled with the file contents, because the
 tree-sitter modes, Org and Emacs Lisp parse that buffer.  A handler that
 reads a range of the file itself belongs in the list, so a large file
-costs neither the copy nor the memory.  The Parquet handler is the one
-handler that ships in it: it reads the eight byte tail and the footer at
-the end of the file, so a 41 megabyte file costs a millisecond and no
-buffer, where the copy alone would cost a third of a second and 41
-megabytes.
+costs neither the copy nor the memory.  The Parquet and PMTiles
+handlers ship in it: Parquet reads the eight byte tail and the footer
+at the end of the file, and PMTiles reads the 127-byte header and the
+metadata range that the header names.  A 41 megabyte Parquet file
+costs a millisecond and no buffer, where the copy alone would cost a
+third of a second and 41 megabytes.
 
 A =:label= may carry text properties.  A handler that fontifies its
 buffer returns a propertized label, and Tired keeps the faces of it and
@@ -1854,8 +1866,9 @@ is present.  Outside =nix develop=, point =treesit-extra-load-path= at
 a directory that holds =libtree-sitter-rust.so=,
 =libtree-sitter-python.so= and =libtree-sitter-go.so= to run them;
 inside it, the wrapper Emacs fills that variable from the grammars the
-flake builds.  The compressed archive tests skip themselves when
-=gzip= or =zstd= is absent, and the Nix check supplies =zstd=.
+flake builds.  The compressed archive and gzip PMTiles tests skip
+themselves when =gzip= or =zstd= is absent, and the Nix check supplies
+both.
 
 ** Design notes
 

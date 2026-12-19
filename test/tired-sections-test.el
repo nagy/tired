@@ -1343,6 +1343,30 @@ A MAP field does the same for its key and its value."
     (tired-test--write-bytes "a.parquet" "PAR1")
     (should-not (tired-file-sections (expand-file-name "a.parquet" root)))))
 
+;;; PMTiles
+
+(ert-deftest tired-pmtiles-sections-name-the-vector-layers ()
+  "A PMTiles archive shows one row per vector layer."
+  (tired-test--with-fixture
+    (tired-test--pmtiles-write
+     "a.pmtiles"
+     "{\"vector_layers\":[{\"id\":\"roads\"},{\"id\":\"water\"}]}")
+    (let ((sections (tired-file-sections
+                     (expand-file-name "a.pmtiles" root))))
+      (should (equal '("roads" "water")
+                     (mapcar #'tired-section-label sections)))
+      (should (equal '(0 0) (mapcar #'tired-section-level sections)))
+      (should (equal '(table table)
+                     (mapcar #'tired-section-kind sections)))
+      (should (equal '(1 2) (mapcar #'tired-section-line sections))))))
+
+(ert-deftest tired-pmtiles-sections-stay-out-of-a-foreign-file ()
+  "A file with no PMTiles metadata has no sections."
+  (tired-test--with-fixture
+    (tired-test--write-bytes "a.pmtiles" "PMTiles")
+    (should-not (tired-file-sections
+                 (expand-file-name "a.pmtiles" root)))))
+
 (provide 'tired-sections-test)
 
 ;;; tired-sections-test.el ends here

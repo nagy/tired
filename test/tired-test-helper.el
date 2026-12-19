@@ -553,6 +553,48 @@ The record starts with its own decimal length."
       (setq length (+ (length body) (length (number-to-string length)))))
     (concat (number-to-string length) body)))
 
+;;; PMTiles
+
+(defun tired-test--pmtiles-le64 (value)
+  "Return VALUE as eight little-endian bytes."
+  (let (bytes)
+    (dotimes (_ 8)
+      (push (logand value #xff) bytes)
+      (setq value (ash value -8)))
+    (nreverse bytes)))
+
+(defun tired-test--pmtiles-content (metadata &optional compression offset)
+  "Return a PMTiles archive whose metadata is METADATA.
+METADATA is a unibyte string.  COMPRESSION is the internal
+compression code, none by default.  OFFSET is the byte offset of the
+metadata section, 127 by default."
+  (let* ((compression (or compression 1))
+         (offset (or offset 127))
+         (header (make-vector 127 0))
+         (meta-offset (tired-test--pmtiles-le64 offset))
+         (meta-length (tired-test--pmtiles-le64 (length metadata))))
+    (dotimes (index 7)
+      (aset header index (aref "PMTiles" index)))
+    (aset header 7 3)
+    (dotimes (index 8)
+      (aset header (+ 24 index) (nth index meta-offset))
+      (aset header (+ 32 index) (nth index meta-length)))
+    (aset header 97 compression)
+    (apply #'unibyte-string
+           (append (seq-into header 'list)
+                   (make-list (- offset 127) 0)
+                   (string-to-list metadata)))))
+
+(defmacro tired-test--pmtiles-write (name metadata &optional compression offset)
+  "Write a PMTiles archive NAME inside `root' with JSON METADATA.
+COMPRESSION is the internal compression code, none by default.
+OFFSET is the byte offset of the metadata section, 127 by default."
+  (declare (indent 2) (debug t))
+  `(tired-test--write-bytes ,name
+     (tired-test--pmtiles-content
+      (encode-coding-string ,metadata 'utf-8)
+      ,compression ,offset)))
+
 ;;; Parquet
 
 (defun tired-test--leb128 (value)
