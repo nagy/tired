@@ -38,9 +38,9 @@ _Avoid_: Marks, region, highlight
 **Deletion flag**:
 A path that `tired-delete` moved out of the selection while the
 countdown of `tired-delete-delay` runs.  A flagged row takes
-`tired-flagged-deletion`, never joins the selection, and leaves the
-flag set when the user clears it or when the countdown removes the
-path.
+`dired-flagged` through an overlay with `:extend t`, never joins the
+selection, and leaves the flag set when the user clears it or when
+the countdown removes the path.
 _Avoid_: Mark, pending mark, trash
 
 **Deletion countdown**:
@@ -213,7 +213,7 @@ _Avoid_: Watch list, refresh set, stamp set
 
 **Empty directory**:
 A directory whose subtree holds no byte.  Its name row takes
-`tired-ignored-face', and the slash follows the name.
+`dired-ignored`, and the slash follows the name.
 _Avoid_: Zero size, blank folder
 
 **Name rule**:

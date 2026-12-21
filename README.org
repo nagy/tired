@@ -49,15 +49,15 @@ point:
 
 Some features use an optional program or library:
 
-| Feature                         | Requirement                          |
-|---------------------------------+--------------------------------------|
-| Evil bindings                   | =evil=                               |
-| Rust, Python, Go and Markdown   | The matching tree-sitter grammar     |
-| Cargo sections                  | The TOML tree-sitter grammar         |
-| SQLite sections                 | Emacs built with SQLite support      |
-| =tired-magit-status=            | =magit=                              |
+| Feature                       | Requirement                      |
+|-------------------------------+----------------------------------|
+| Evil bindings                 | =evil=                             |
+| Rust, Python, Go and Markdown | The matching tree-sitter grammar |
+| Cargo sections                | The TOML tree-sitter grammar     |
+| SQLite sections               | Emacs built with SQLite support  |
+| =tired-magit-status=            | =magit=                            |
 | Reading a =.tar.zst= archive    | =zstd= on =exec-path=                |
-| Large gzip PMTiles metadata     | =gzip= on =exec-path=                |
+| Large gzip PMTiles metadata   | =gzip= on =exec-path=                |
 
 A missing tree-sitter grammar leaves the file row plain.  The rest of
 the listing stays available.
@@ -110,26 +110,26 @@ instead of Dired.
 
 * Essential keys
 
-| Key         | Action                                             |
-|-------------+----------------------------------------------------|
+| Key     | Action                                                       |
+|---------+--------------------------------------------------------------|
 | =RET= / =o= | Visit the row, or every selected file; =o= uses another window |
-| =^=         | Open the parent directory                          |
-| =n= / =p=   | Move to the next or previous row                   |
-| =TAB=       | Insert or remove children, expand a file, or fold a section |
-| =M-i=       | Remove the inserted children of the directory      |
-| =SPC=       | Toggle the selection of the row and move down      |
-| =M-SPC=     | Toggle the selection of the row without moving     |
-| =t= / =U=   | Toggle every visible row / clear selection and flags |
-| =f= / =F=   | Set a live filter / clear it                       |
-| =s= / =S=   | Cycle the sort order forward / backward            |
-| =N=         | Narrow to the selection, or widen again            |
-| =c= / =m=   | Copy / move the targets                            |
-| =R=         | Rename the row at point                            |
-| =D=         | Delete the targets, with a delay by default        |
-| =!=        | Run a shell command on the targets                 |
-| =+= / =M-t= | Create a directory / create or touch a file        |
-| =w= / =y=   | Copy the path / copy the name, then the full path  |
-| =g= / =q=   | Refresh / leave the listing                        |
+| =^=       | Open the parent directory                                    |
+| =n= / =p=   | Move to the next or previous row                             |
+| =TAB=     | Insert or remove children, expand a file, or fold a section  |
+| =M-i=     | Remove the inserted children of the directory                |
+| =SPC=     | Toggle the selection of the row and move down                |
+| =M-SPC=   | Toggle the selection of the row without moving               |
+| =t= / =U=   | Toggle every visible row / clear selection and flags         |
+| =f= / =F=   | Set a live filter / clear it                                 |
+| =s= / =S=   | Cycle the sort order forward / backward                      |
+| =N=       | Narrow to the selection, or widen again                      |
+| =c= / =m=   | Copy / move the targets                                      |
+| =R=       | Rename the row at point                                      |
+| =D=       | Delete the targets, with a delay by default                  |
+| =!=       | Run a shell command on the targets                           |
+| =+= / =M-t= | Create a directory / create or touch a file                  |
+| =w= / =y=   | Copy the path / copy the name, then the full path            |
+| =g= / =q=   | Refresh / leave the listing                                  |
 
 The table lists the default non-Evil bindings.  Evil keeps its motions
 and adds its own bindings, described in [[*Evil][Evil]].
@@ -273,12 +273,11 @@ every visible file that shares the extension of
 the row at point, and point stays on that row.  A second extension
 joins the first, so =%= on a =.el= file and then on a =.org= file
 selects both groups.  A directory stays out.  A selected row takes
-=tired-selected-face=, which inherits =dired-marked=, so a Dired theme
-colors a selection the way it colors a mark.
+=dired-marked= through an overlay with an anonymous =:extend t= face,
+so a Dired theme colors a selection the way it colors a mark.
 
-A row that waits for a delayed deletion takes
-=tired-flagged-deletion=, which inherits =dired-flagged=.  A flagged
-row never joins the selection: =D= moves its targets out of the
+A row that waits for a delayed deletion takes =dired-flagged= the same
+way with =:extend t=.  A flagged row never joins the selection: =D= moves its targets out of the
 selection, =SPC= on a flagged row drops the flag instead of selecting
 the row, and =t= and =%= skip it.  The two sets stay apart, so a copy
 or a move acts on the selected rows alone.
@@ -463,8 +462,8 @@ the next section covers it.
 
 By default =D= waits.  =tired-delete-delay= holds 3 seconds.  A
 positive value moves the targets out of the selection into the
-deletion flag set, paints each row with =tired-flagged-deletion=,
-which inherits =dired-flagged=, and starts a countdown of that many
+deletion flag set, paints each row with =dired-flagged= through an
+overlay with =:extend t=, and starts a countdown of that many
 seconds.  Every change of the selection starts the countdown again
 from zero, so a user who keeps working pushes the removal back.  After
 a flag, point moves down to the next row that waits for no deletion,
@@ -778,16 +777,16 @@ size column.
 The =Elements= column sits between =Size= and =Modified=.  It counts the
 items that a row holds:
 
-| Row                           | Elements                                    |
-|-------------------------------+---------------------------------------------|
-| Directory                     | Every immediate child, dotfiles included    |
+| Row                           | Elements                                                          |
+|-------------------------------+-------------------------------------------------------------------|
+| Directory                     | Every immediate child, dotfiles included                          |
 | JSON file                     | The items of a top-level array, or the keys of a top-level object |
-| Markdown file                 | The headings at the top level of the tree   |
-| CSV file                      | The rows that do not start with `#`, the header included |
-| Parquet file                  | The rows of its footer, never a data page   |
-| PMTiles file                  | The vector layers in its metadata           |
-| Any other file with a handler | The sections that print at depth zero       |
-| Section row                   | The count that its handler read, or nothing |
+| Markdown file                 | The headings at the top level of the tree                         |
+| CSV file                      | The rows that do not start with `#`, the header included          |
+| Parquet file                  | The rows of its footer, never a data page                         |
+| PMTiles file                  | The vector layers in its metadata                                 |
+| Any other file with a handler | The sections that print at depth zero                             |
+| Section row                   | The count that its handler read, or nothing                       |
 
 A directory counts its immediate children and never a subtree.  A
 Markdown file counts the headings that its section tree prints at depth
@@ -1052,7 +1051,7 @@ A symbolic link prints the same way, so =lrwxrwxrwx= reads =777=.
 The name face and the arrow tell a link apart from a file.
 
 A cell that holds the bits its entry type expects dims in
-=tired-ignored-face=: =644= for a regular file, =755= for a
+=dired-ignored=: =644= for a regular file, =755= for a
 directory and =777= for a symbolic link.  Any other permission set
 keeps the plain face, so a group write bit, an executable file or a
 set-user-ID file stands out from the rest of the column.  The dim
@@ -1096,7 +1095,7 @@ width that follows the stamp.
 
 A path under =/nix/store/= carries the epoch, because a Nix build
 stamps its output that way, so its Modified cell prints in
-=tired-ignored-face= the way a mode that its type expects does.
+=dired-ignored= the way a mode that its type expects does.
 =tired-ignored-date-directory= names that directory and starts as
 =/nix/store/=, so a GNU store takes its own name there.  The rule
 reads the path and the time, so a date that a build chose keeps the
@@ -1113,11 +1112,13 @@ window of another size keeps the column stable.
 A name takes its face from the matching Dired face: =dired-directory=,
 =dired-symlink=, =dired-broken-symlink=, =dired-special= and
 =dired-ignored=.  A Dired theme setting therefore reaches a Tired row
-without further work.
+without further work.  A link target follows Dired too: a directory
+target takes =dired-directory=, a broken target takes
+=dired-broken-symlink= and another target takes =default=.
 
 An empty directory takes =dired-ignored= as well.  A directory counts
 as empty when its subtree holds no byte, so a directory that holds
-only empty files dims too.  The slash of the row follows the name.
+only empty files dims too.  The slash of the row takes =shadow=.
 The mark needs no =tired-directory-size=, because the name reads the
 size cache, and a remote directory keeps the directory face.  A
 directory that =tired-directory-size-exclude= names keeps it too, and
@@ -1183,15 +1184,14 @@ The size column takes the =tired-file-size= face.  That face inherits
 =default=, so a theme sets the size color on this face alone and Tired
 names no outside package.  An empty size cell keeps no face.
 
-The mode column takes =tired-perm-write-face=, which inherits
-=dired-perm-write=, on the =w= of a file or directory that its group
-or the world can write.  Only that character takes the face, as in a
+The mode column takes =dired-perm-write= on the =w= of a file or
+directory that its group or the world can write.  Only that character takes the face, as in a
 Dired buffer, so the rest of the mode string stays plain.  A symbolic
 link takes no write face, because the Dired rule reads a =-= or a
 =d= in the first place.  This face needs the long form, so
 =tired-short-mode= nil.
 
-The mode column dims in =tired-ignored-face= when the bits match the
+The mode column dims in =dired-ignored= when the bits match the
 expectation of the entry type, so the unusual rows keep the plain
 face.  The dim holds in both forms.  It covers the whole cell, so a
 matching row paints no write face.
@@ -1200,22 +1200,20 @@ The Modified column dims in the same face when a path below
 =tired-ignored-date-directory= carries the epoch, so the date that a
 build stamped stands out as no date at all.
 
-A directory row ends with a slash.  That slash takes the
-=tired-directory-suffix-face= face, which inherits =parenthesis=, so a
-theme colors the slash apart from the name.
+A directory row ends with a slash.  That slash takes the =shadow=
+face, so a theme colors the slash apart from the name.
 
 The column rows of a SQLite database paint their parts.  The column
-name takes =tired-sqlite-column-face=, the declared type takes
-=tired-sqlite-type-face=, and the words =NOT NULL= and =PRIMARY KEY=
-take =tired-sqlite-constraint-face=.  Each face inherits the matching
-=font-lock-= face, so a theme colors a column the way it colors a
-declaration.  A column without a type prints its name alone.
+name takes =font-lock-variable-name-face=, the declared type takes
+=font-lock-type-face=, and the words =NOT NULL= and =PRIMARY KEY= take
+=font-lock-keyword-face=, so a theme colors a column the way it colors
+a declaration.  A column without a type prints its name alone.
 
 The field rows of a Parquet schema paint their parts the same way.  The
-field name takes =tired-parquet-name-face=, the physical type, the
-logical type and the =STRUCT= of a group take
-=tired-parquet-type-face=, and the words =REQUIRED=, =OPTIONAL=,
-=REPEATED= and =id== take =tired-parquet-constraint-face=.
+field name takes =font-lock-variable-name-face=, the physical type, the
+logical type and the =STRUCT= of a group take =font-lock-type-face=,
+and the words =REQUIRED=, =OPTIONAL=, =REPEATED= and =id== take
+=font-lock-keyword-face=.
 
 *** Symlink target shorthand
 

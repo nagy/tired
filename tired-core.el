@@ -184,9 +184,16 @@
 ;;   thingatpt alists.
 ;; - `tired-mode' sets no `font-lock-defaults': the printer built every
 ;;   string, so color belongs in the entry data.  A name cell carries
-;;   `face' and `font-lock-face', and each face inherits its `dired-'
-;;   partner, so a Dired theme reaches a Tired row.
-;; - The Mode cell dims in `tired-ignored-face' when its bits match
+;;   `face' and `font-lock-face' and uses the Dired faces directly, so
+;;   a Dired theme reaches a Tired row.
+;; - The name, mode, selection and deletion faces are Emacs built-ins.
+;;   A directory slash takes `shadow', a symlink target follows the
+;;   Dired rule and the selection and flag overlays use an anonymous
+;;   `:extend t' face beside `dired-marked' or `dired-flagged'.
+;;   `tired-section-face', `tired-section-heading-face', `tired-date',
+;;   `tired-date-day' and `tired-file-size' stay custom so a theme can
+;;   color one section kind or column alone.  See `docs/adr/0053'.
+;; - The Mode cell dims in `dired-ignored' when its bits match
 ;;   `tired--mode-expected' for the entry type.  A dimmed run paints no
 ;;   write face, because `777' covers a symbolic link whole.  The sort
 ;;   keeps reading `tired--mode-octal' alone, so a new expectation
@@ -549,7 +556,7 @@ either way."
   "Directory whose entries carry the epoch as their modification time.
 A build stamps one second past the epoch on every path that it puts
 in the Nix store, so the Modified cell of such a row holds a date
-that no build chose, and it dims in `tired-ignored-face' the way a
+that no build chose, and it dims in `dired-ignored' the way a
 mode that its type expects does.  A nil value turns the dim off, so
 a file whose archive left the epoch keeps the plain face.  A
 listing takes the value at its next redraw."
@@ -565,10 +572,10 @@ the three-digit form and the last digit lines up.  Every entry
 type prints the same way, so a symbolic link shows `777' as well.
 Set the option to nil for the long form,
 where the group and the world write bits take
-`tired-perm-write-face', the way Dired paints them.  Either form
+`dired-perm-write', the way Dired paints them.  Either form
 dims a cell that holds the bits its entry type expects, so `644'
 for a file, `755' for a directory and `777' for a link take
-`tired-ignored-face' and an unusual mode stands out."
+`dired-ignored' and an unusual mode stands out."
   :type 'boolean)
 
 (defcustom tired-refresh-keeps-an-unchanged-listing t
@@ -689,7 +696,7 @@ minus the other columns."
 
 (defcustom tired-check-symlinks t
   "When non-nil, check whether a symbolic link resolves.
-A link that does not resolve gets `tired-broken-symlink-face'.
+A link that does not resolve gets `dired-broken-symlink'.
 Set the value to nil for remote directories, where the check costs
 one network round trip per link."
   :type 'boolean)
@@ -827,8 +834,8 @@ such window exists, the command prompts in the minibuffer."
 
 (defcustom tired-delete-delay 3
   "Seconds that `tired-delete' waits before it removes its targets.
-A positive value marks the target rows with `tired-flagged-deletion'
-and starts a countdown of that many seconds.  Any change of the
+A positive value marks the target rows with `dired-flagged' and
+starts a countdown of that many seconds.  Any change of the
 selection starts the countdown again, and `tired-select-none' drops
 every mark, so a misplaced command costs no bytes.  When the
 countdown ends, Tired removes exactly the marked paths.  A nil or
@@ -927,59 +934,6 @@ action keeps this option out of the parsed section, so a change
 takes effect on the next open without a re-parse."
   :type 'boolean)
 
-(defface tired-directory-face
-  '((t :inherit dired-directory))
-  "Face for directory names.")
-
-(defface tired-directory-suffix-face
-  '((t :inherit parenthesis))
-  "Face for the slash that marks a directory row.
-The slash stays a separate run of text, so a theme colors it alone.")
-
-(defface tired-symlink-face
-  '((t :inherit dired-symlink))
-  "Face for the name of a symbolic link.")
-
-(defface tired-symlink-target-face
-  '((t :inherit dired-symlink-filename))
-  "Face for the target of a symbolic link.")
-
-(defface tired-broken-symlink-face
-  '((t :inherit dired-broken-symlink))
-  "Face for a symbolic link whose target does not exist.")
-
-(defface tired-special-face
-  '((t :inherit dired-special))
-  "Face for sockets, pipes and device files.")
-
-(defface tired-ignored-face
-  '((t :inherit dired-ignored))
-  "Face for names that match `completion-ignored-extensions'.
-An empty directory takes the face too, so a row that holds no byte
-dims as one run.  The Mode column takes the face for a permission
-set that the entry type expects, and so does the Modified column for
-the epoch that a build stamps on a path of
-`tired-ignored-date-directory'.")
-
-(defface tired-perm-write-face
-  '((t :inherit dired-perm-write))
-  "Face for the write permission of a group- or world-writable file.
-The face paints the `w' character alone, as
-`dired-font-lock-keywords' paints it.")
-
-(defface tired-selected-face
-  '((t :inherit dired-marked :extend t))
-  "Face for entries in the transient selection.
-The face inherits `dired-marked', so a theme colors a selected row the
-way it colors a marked row in Dired.")
-
-(defface tired-flagged-deletion
-  '((t :inherit dired-flagged :extend t))
-  "Face for entries that wait for a delayed `tired-delete'.
-The face inherits `dired-flagged', so a theme colors a flagged row the
-way it colors a row that Dired flagged for deletion.  An overlay
-paints the whole line, as the selection does.")
-
 (defface tired-section-face
   '((t :inherit default))
   "Face for a section row without a more specific face.")
@@ -1018,11 +972,13 @@ file name.  TYPE is one of `directory', `file', `symlink' or
 size in bytes.  MTIME is a float time value.  MODE is the permission
 string as returned by `file-attribute-modes'.  LINK is the link
 target for symbolic links.  BROKEN is non-nil when a symbolic link
-does not resolve.  COLLAPSED is non-nil on a display clone of a
-single-entry chain, whose NAME holds the relative path.  REMOTE is
-non-nil for a row on a network file system, nil for a local row, and
-the symbol `unknown' for a row that no directory read built, so the
-code that needs the answer asks `file-remote-p' once."
+does not resolve.  LINK-DIRP is non-nil when a symbolic link resolves
+to a directory and `tired-check-symlinks' is non-nil.  COLLAPSED is
+non-nil on a display clone of a single-entry chain, whose NAME holds
+the relative path.  REMOTE is non-nil for a row on a network file
+system, nil for a local row, and the symbol `unknown' for a row that
+no directory read built, so the code that needs the answer asks
+`file-remote-p' once."
   name
   path
   type
@@ -1032,6 +988,7 @@ code that needs the answer asks `file-remote-p' once."
   mode
   link
   broken
+  link-dirp
   collapsed
   (remote 'unknown))
 
@@ -1315,7 +1272,12 @@ a remote one, and nil to ask `file-remote-p' for this row."
          (type (file-attribute-type attributes))
          (remote (cond ((eq remote 'local) nil)
                        (remote t)
-                       (t (and (file-remote-p path) t)))))
+                       (t (and (file-remote-p path) t))))
+         (broken (and (stringp type) (tired--broken-link-p path)))
+         (link-dirp (and (stringp type)
+                         tired-check-symlinks
+                         (not broken)
+                         (file-directory-p path))))
     (tired--entry-create
      :name name
      :path path
@@ -1329,7 +1291,8 @@ a remote one, and nil to ask `file-remote-p' for this row."
      :mtime (float-time (file-attribute-modification-time attributes))
      :mode (file-attribute-modes attributes)
      :link (and (stringp type) type)
-     :broken (and (stringp type) (tired--broken-link-p path))
+     :broken broken
+     :link-dirp link-dirp
      :remote remote)))
 
 (defun tired--broken-link-p (path)
@@ -2862,11 +2825,11 @@ non-empty too, because no walk reads it."
 (defsubst tired--directory-slash-face (face)
   "Return the face for the slash of a directory whose name takes FACE.
 An empty directory dims as one run, so its slash keeps the ignored
-face.  Every other name takes `tired-directory-suffix-face'."
+face.  Every other name takes `shadow'."
   (declare (pure t) (side-effect-free t))
-  (if (eq face 'tired-ignored-face)
+  (if (eq face 'dired-ignored)
       face
-    'tired-directory-suffix-face))
+    'shadow))
 
 (defun tired--name-face (entry &optional name)
   "Return the face for the name of ENTRY, or nil for a plain name.
@@ -2879,15 +2842,15 @@ symbolic link, special file.  The order otherwise follows
     (cond
      ((and (tired-entry-dirp entry)
            (tired--directory-empty-p (tired-entry-path entry) entry))
-      'tired-ignored-face)
-     ((tired-entry-dirp entry) 'tired-directory-face)
+      'dired-ignored)
+     ((tired-entry-dirp entry) 'dired-directory)
      ((and (eq (tired-entry-type entry) 'symlink)
            (tired-entry-broken entry))
-      'tired-broken-symlink-face)
+      'dired-broken-symlink)
      ((tired--user-name-face name))
-     ((tired--ignored-name-p name) 'tired-ignored-face)
-     ((eq (tired-entry-type entry) 'symlink) 'tired-symlink-face)
-     ((eq (tired-entry-type entry) 'special) 'tired-special-face)
+     ((tired--ignored-name-p name) 'dired-ignored)
+     ((eq (tired-entry-type entry) 'symlink) 'dired-symlink)
+     ((eq (tired-entry-type entry) 'special) 'dired-special)
      (t nil))))
 
 (defsubst tired--face-properties (face)
@@ -2956,6 +2919,17 @@ The symlink suffix keeps this name, because it shows a link target."
 (defconst tired--link-arrow " -> "
   "Text that separates the name of a symbolic link from its target.")
 
+(defun tired--symlink-target-face (entry)
+  "Return the face for the target of symbolic link ENTRY.
+A broken link takes `dired-broken-symlink', a link to a directory
+takes `dired-directory' and every other target takes `default', as
+Dired paints a target."
+  (declare (side-effect-free t))
+  (cond
+   ((tired-entry-broken entry) 'dired-broken-symlink)
+   ((tired-entry-link-dirp entry) 'dired-directory)
+   (t 'default)))
+
 (defun tired--symlink-suffix (entry)
   "Return the arrow and the target text for the symbolic link ENTRY.
 `tired-shorthand-rules' shortens the target text for display."
@@ -2964,9 +2938,7 @@ The symlink suffix keeps this name, because it shows a link target."
                  (tired--shorthand-target
                   (or (tired-entry-link entry) "?"))
                  (tired--face-properties
-                  (if (tired-entry-broken entry)
-                      'tired-broken-symlink-face
-                    'tired-symlink-target-face)))))
+                  (tired--symlink-target-face entry)))))
 
 (defun tired--collapsed-name-cell (entry)
   "Return the name cell for the collapsed ENTRY.
@@ -2978,7 +2950,7 @@ slash.  A symbolic link keeps its target arrow."
          (file (file-name-nondirectory name))
          (head (string-remove-suffix file name))
          (face (tired--name-face entry file)))
-    (concat (tired--propertize-name head 'tired-directory-face)
+    (concat (tired--propertize-name head 'dired-directory)
             (tired--propertize-name file face
                                     (tired--entry-name-spans entry file))
             (when (tired-entry-dirp entry)
@@ -3840,12 +3812,12 @@ type without an expectation matches nothing."
 With `tired-short-mode' set, the cell holds the permission bits in
 octal, such as `755', and every entry type prints that form.  The
 option nil keeps the long string, where a `w' in the group or the
-world part takes `tired-perm-write-face', the way Dired paints it.
+world part takes `dired-perm-write', the way Dired paints it.
 Like the Dired rule, the long form needs a `-' or a `d' in its
 first place.
 
 A cell whose bits match the expectation of its entry type dims as
-one run in `tired-ignored-face', so an unusual permission set stands
+one run in `dired-ignored', so an unusual permission set stands
 out in the plain face.  That run paints no write bit, because a
 matching symlink holds `777' and the whole cell already dims."
   (declare (side-effect-free t))
@@ -3858,7 +3830,7 @@ matching symlink holds `777' and the whole cell already dims."
              (if tired-short-mode
                  (format "%o" (tired--mode-octal modes))
                modes)
-             (tired--face-properties 'tired-ignored-face)))
+             (tired--face-properties 'dired-ignored)))
      (tired-short-mode
       (format "%o" (tired--mode-octal modes)))
      ((not (memq (aref modes 0) '(?- ?d))) modes)
@@ -3869,7 +3841,7 @@ matching symlink holds `777' and the whole cell already dims."
           (when (eq (aref cell index) ?w)
             (add-text-properties index (1+ index)
                                  (tired--face-properties
-                                  'tired-perm-write-face)
+                                  'dired-perm-write)
                                  cell))
           (setq index (+ index 3)))
         cell)))))
@@ -3911,7 +3883,7 @@ digits carry `tired-date-day' beside `tired-date'.  The other form
 prints `tired-date-format' in `tired-date' alone.
 
 A cell whose time is the epoch inside `tired-ignored-date-directory'
-dims as one run in `tired-ignored-face', so a date that a build
+dims as one run in `dired-ignored', so a date that a build
 stamped stands out as no date at all."
   (declare (side-effect-free t))
   (let ((mtime (tired-entry-mtime entry)))
@@ -3919,7 +3891,7 @@ stamped stands out as no date at all."
      ((null mtime) "")
      ((tired--date-expected-p entry)
       (apply #'propertize (tired--date-text mtime)
-             (tired--face-properties 'tired-ignored-face)))
+             (tired--face-properties 'dired-ignored)))
      (t
       (let ((cell (apply #'propertize (tired--date-text mtime)
                          (tired--face-properties 'tired-date))))
@@ -4651,7 +4623,7 @@ list.  A path that left the disk drops, because no row shows it."
       (when (tired--selected-p (tired--row-at-point))
         (let ((overlay (make-overlay (line-beginning-position)
                                      (min (point-max) (1+ (line-end-position))))))
-          (overlay-put overlay 'face 'tired-selected-face)
+          (overlay-put overlay 'face '(dired-marked (:extend t)))
           (overlay-put overlay 'tired-selection t)
           (overlay-put overlay 'evaporate t)))
       (forward-line 1))))
@@ -4683,7 +4655,7 @@ flag set, leaves no timer."
 
 (defun tired--apply-flag-overlays ()
   "Highlight every entry that waits for a delayed `tired-delete'."
-  (remove-overlays (point-min) (point-max) 'tired-flagged-deletion t)
+  (remove-overlays (point-min) (point-max) 'tired--flagged-deletion t)
   (when tired--flagged-deletion
     (save-excursion
       (goto-char (point-min))
@@ -4694,8 +4666,8 @@ flag set, leaves no timer."
             (let ((overlay (make-overlay
                             (line-beginning-position)
                             (min (point-max) (1+ (line-end-position))))))
-              (overlay-put overlay 'face 'tired-flagged-deletion)
-              (overlay-put overlay 'tired-flagged-deletion t)
+              (overlay-put overlay 'face '(dired-flagged (:extend t)))
+              (overlay-put overlay 'tired--flagged-deletion t)
               (overlay-put overlay 'evaporate t))))
         (forward-line 1)))))
 

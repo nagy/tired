@@ -224,12 +224,16 @@ when it runs.
   names a later row falls back to the level rule.  See `docs/adr/0028`.
 
 - A name cell carries `face` and `font-lock-face`.  `tired--section-cell`
-  mirrors the faces of a handler label the same way.  A name face
-  inherits its `dired-` partner, and `tired-selected-face` inherits
-  `dired-marked`, so a Dired theme reaches a Tired row.  A face for a
-  flagged row writes `:extend t`, because its overlay covers the line
-  and the newline.  A handler face writes `:group 'tired`, because
-  `tired-sections` holds no `defgroup`.
+  mirrors the faces of a handler label the same way.  A name takes its
+  Dired face directly, a directory slash takes `shadow`, a symlink
+  target follows Dired, and the mode, date and SQLite/Parquet cells use
+  the matching Dired or Font Lock faces directly.  A selection overlay
+  carries `dired-marked` with an anonymous `(:extend t)` face, and a
+  deletion overlay carries `dired-flagged` the same way, because the
+  overlay covers the line and the newline.  `tired-section-face`,
+  `tired-section-heading-face`, `tired-date`, `tired-date-day` and
+  `tired-file-size` stay custom.  A handler face writes `:group 'tired`,
+  because `tired-sections` holds no `defgroup`.
 
 - A handler that reads a range of a file names itself in
   `tired-section-path-handlers`.  `tired--call-handler` fills the

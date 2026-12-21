@@ -3,8 +3,9 @@
 `tired-delete` asks no question, so a misplaced `D` costs bytes.  The
 option `tired-delete-delay` holds 3 seconds by default.  A positive
 value moves the targets out of the selection into a buffer-local flag
-set, paints each row through an overlay with `tired-flagged-deletion`,
-and starts a countdown of that many seconds.  A nil or zero value
+set, paints each row through an overlay with `dired-flagged` and an
+anonymous `(:extend t)` face, and starts a countdown of that many
+seconds.  A nil or zero value
 deletes at once, as the command always did.
 
 The flag set stays apart from the selection.  A flagged path never

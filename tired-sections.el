@@ -1078,27 +1078,6 @@ from these tokens."
       ""
     (propertize text 'face face)))
 
-(defface tired-sqlite-column-face
-  '((t :inherit font-lock-variable-name-face))
-  "Face for the name of a SQLite column.
-The face inherits `font-lock-variable-name-face', so a theme colors
-the name the way it colors a variable in a source file."
-  :group 'tired)
-
-(defface tired-sqlite-type-face
-  '((t :inherit font-lock-type-face))
-  "Face for the declared type of a SQLite column.
-The face inherits `font-lock-type-face', so a theme colors the type
-the way it colors a type in a source file."
-  :group 'tired)
-
-(defface tired-sqlite-constraint-face
-  '((t :inherit font-lock-keyword-face))
-  "Face for a constraint keyword of a SQLite column.
-The face paints `NOT NULL' and `PRIMARY KEY', and it inherits
-`font-lock-keyword-face'."
-  :group 'tired)
-
 (defun tired--sqlite-column-label (row)
   "Return the label for the `PRAGMA table_info' ROW of one column.
 ROW holds the column id, name, declared type, NOT NULL flag, default
@@ -1111,15 +1090,15 @@ declaration."
         (type (nth 2 row))
         (notnull (nth 3 row))
         (primary (nth 5 row)))
-    (push (tired--painted-token name 'tired-sqlite-column-face) tokens)
+    (push (tired--painted-token name 'font-lock-variable-name-face) tokens)
     (when (and type (not (string-empty-p type)))
-      (push (tired--painted-token type 'tired-sqlite-type-face) tokens))
+      (push (tired--painted-token type 'font-lock-type-face) tokens))
     (when (and notnull (not (zerop notnull)))
-      (push (tired--painted-token "NOT NULL" 'tired-sqlite-constraint-face)
+      (push (tired--painted-token "NOT NULL" 'font-lock-keyword-face)
             tokens))
     (when (and primary (not (zerop primary)))
       (push (tired--painted-token "PRIMARY KEY"
-                                  'tired-sqlite-constraint-face)
+                                  'font-lock-keyword-face)
             tokens))
     (string-join (nreverse tokens) " ")))
 
@@ -1195,28 +1174,6 @@ readable database."
           (nreverse sections))
       (error nil))))
 
-(defface tired-parquet-name-face
-  '((t :inherit font-lock-variable-name-face))
-  "Face for the name of a Parquet field.
-The face inherits `font-lock-variable-name-face', so a theme colors
-the name the way it colors a variable in a source file."
-  :group 'tired)
-
-(defface tired-parquet-type-face
-  '((t :inherit font-lock-type-face))
-  "Face for the type of a Parquet field.
-The face paints the physical type, the length of a fixed byte array,
-the logical type and the `STRUCT' of a group, and it inherits
-`font-lock-type-face'."
-  :group 'tired)
-
-(defface tired-parquet-constraint-face
-  '((t :inherit font-lock-keyword-face))
-  "Face for a repetition keyword of a Parquet field.
-The face paints `REQUIRED', `OPTIONAL', `REPEATED' and a field id,
-and it inherits `font-lock-keyword-face'."
-  :group 'tired)
-
 (defun tired--parquet-field-label (field)
   "Return the label for the schema FIELD plist of one Parquet field.
 FIELD is one field plist from the `:schema' list of
@@ -1234,36 +1191,36 @@ field row reads like a declaration."
         (repetition (plist-get field :repetition))
         (field-id (plist-get field :field-id)))
     (push (tired--painted-token (plist-get field :name)
-                                'tired-parquet-name-face)
+                                'font-lock-variable-name-face)
           tokens)
     (when type
       (push (tired--painted-token (format "%s" type)
-                                  'tired-parquet-type-face)
+                                  'font-lock-type-face)
             tokens))
     (when (and (integerp length) (equal type "FIXED_LEN_BYTE_ARRAY"))
       (push (tired--painted-token (format "[%d]" length)
-                                  'tired-parquet-type-face)
+                                  'font-lock-type-face)
             tokens))
     (when logical
       (push (tired--painted-token (format "%s" logical)
-                                  'tired-parquet-type-face)
+                                  'font-lock-type-face)
             tokens))
     ;; A group without a logical type is a struct, and the format names
     ;; no such type, so the row says it instead.
     (when (and (null logical) (> (plist-get field :children) 0))
-      (push (tired--painted-token "STRUCT" 'tired-parquet-type-face)
+      (push (tired--painted-token "STRUCT" 'font-lock-type-face)
             tokens))
     (when (and (integerp precision) (integerp scale))
       (push (tired--painted-token (format "(%d,%d)" precision scale)
-                                  'tired-parquet-type-face)
+                                  'font-lock-type-face)
             tokens))
     (when repetition
       (push (tired--painted-token (format "%s" repetition)
-                                  'tired-parquet-constraint-face)
+                                  'font-lock-keyword-face)
             tokens))
     (when field-id
       (push (tired--painted-token (format "id=%d" field-id)
-                                  'tired-parquet-constraint-face)
+                                  'font-lock-keyword-face)
             tokens))
     (string-join (nreverse tokens) " ")))
 

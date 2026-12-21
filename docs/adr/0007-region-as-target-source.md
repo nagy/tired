@@ -21,8 +21,8 @@ holds it, and one file joins once, so a region over the headings of a
 file reaches that file, the way point on a heading does.
 
 The region paints the `region` face while it is active.  A command
-deactivates the mark, so the same rows stay painted with
-`tired-selected-face` and the user sees the range survive as a
+deactivates the mark, so the same rows stay painted with the
+`dired-marked` overlay and the user sees the range survive as a
 selection.  `tired-select-none` clears both sources.  A view command
 keeps the selection, because a user selects a directory, inserts it,
 and then adds a child row.  A file command clears it, because the row

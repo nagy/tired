@@ -1363,7 +1363,7 @@ question.  A later `tired-undo' moves the paths back."
   "Delete the targets, or flag them for a delayed deletion.
 With `tired-delete-delay' set to a positive number, the command moves
 the targets into the deletion flag set, paints their rows with
-`tired-flagged-deletion' and starts a countdown of that many seconds,
+`dired-flagged' and starts a countdown of that many seconds,
 so a misplaced command costs no bytes.  A selection change starts the
 countdown again, `tired-select-none' drops every flag, and
 `tired-select-toggle' on a flagged row drops that flag alone.  When

@@ -860,6 +860,11 @@ costs one redraw and not one per character."
     (should (equal (mapcar #'tired-entry-name (tired--selection-targets))
                    '("beta.txt")))
     (should (= 1 (tired-test--overlay-count 'tired-selection)))
+    (let ((overlay (seq-find (lambda (overlay)
+                              (overlay-get overlay 'tired-selection))
+                            (overlays-in (point-min) (point-max)))))
+      (should (equal (overlay-get overlay 'face)
+                     '(dired-marked (:extend t)))))
     (tired-select-none)
     (should-not tired--selection)
     (should (zerop (tired-test--overlay-count 'tired-selection)))))
@@ -1651,44 +1656,45 @@ commands that the menu names keep that entry alone, and
       (should (equal tired--directory root)))))
 
 (ert-deftest tired-directory-name-cell-paints-its-slash ()
-  "The slash of a directory row takes `tired-directory-suffix-face'."
+  "The slash of a directory row takes `shadow'."
   (tired-test--with-fixture
     (tired root)
     (let ((cell (tired--name-cell (tired-test--entry "sub"))))
       (should (string-suffix-p "/" cell))
-      (should (eq 'tired-directory-suffix-face
+      (should (eq 'shadow
                   (get-text-property (1- (length cell)) 'face cell)))
-      (should (eq 'tired-directory-suffix-face
+      (should (eq 'shadow
                   (get-text-property (1- (length cell)) 'font-lock-face cell))))))
 
-(ert-deftest tired-faces-inherit-dired-faces ()
-  "Each face takes its look from the matching Dired face."
-  (dolist (pair '((tired-directory-face . dired-directory)
-                  (tired-symlink-face . dired-symlink)
-                  (tired-symlink-target-face . dired-symlink-filename)
-                  (tired-broken-symlink-face . dired-broken-symlink)
-                  (tired-special-face . dired-special)
-                  (tired-ignored-face . dired-ignored)
-                  (tired-selected-face . dired-marked)
-                  (tired-perm-write-face . dired-perm-write)))
-    (should (memq (cdr pair)
-                  (ensure-list (face-attribute (car pair) :inherit))))))
+(ert-deftest tired-removed-faces-stay-undefined ()
+  "The Dired and overlay wrappers are gone, so the built-ins show direct."
+  (dolist (face '(tired-directory-face
+                  tired-directory-suffix-face
+                  tired-symlink-face
+                  tired-symlink-target-face
+                  tired-broken-symlink-face
+                  tired-special-face
+                  tired-ignored-face
+                  tired-perm-write-face
+                  tired-selected-face
+                  tired-flagged-deletion))
+    (should-not (facep face))))
 
 (ert-deftest tired-name-cell-fontifies-names-like-dired ()
   "Directory, symlink and special names get the Dired face mapping."
   (tired-test--with-fixture
     (tired root)
-    (should (eq 'tired-directory-face
+    (should (eq 'dired-directory
                 (tired-test--cell-face (tired-test--entry "sub"))))
-    (should (eq 'tired-symlink-face
+    (should (eq 'dired-symlink
                 (tired-test--cell-face (tired-test--entry "link"))))
     (should-not (tired-test--cell-face (tired-test--entry "alpha.txt")))
-    (should (eq 'tired-special-face
+    (should (eq 'dired-special
                 (tired--name-face
                  (tired--entry-create :name "fifo" :type 'special))))))
 
 (ert-deftest tired-mode-cell-dims-the-expected-bits ()
-  "A cell that holds the bits of its type takes `tired-ignored-face'."
+  "A cell that holds the bits of its type takes `dired-ignored'."
   (let ((tired-short-mode nil))
     (dolist (case '((file "-rw-r--r--")
                     (directory "drwxr-xr-x")
@@ -1698,11 +1704,11 @@ commands that the menu names keep that entry alone, and
                                         :type (car case)
                                         :mode (cadr case)))))
         (should (equal (cadr case) cell))
-        (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))
-        (should (eq 'tired-ignored-face
+        (should (eq 'dired-ignored (get-text-property 0 'face cell)))
+        (should (eq 'dired-ignored
                     (get-text-property 0 'font-lock-face cell)))
-        (should (eq 'tired-ignored-face (get-text-property 9 'face cell)))
-        (should (eq 'tired-ignored-face (get-text-property 5 'face cell))))))
+        (should (eq 'dired-ignored (get-text-property 9 'face cell)))
+        (should (eq 'dired-ignored (get-text-property 5 'face cell))))))
   (let ((tired-short-mode t))
     (dolist (case '((file "-rw-r--r--")
                     (directory "drwxr-xr-x")
@@ -1712,7 +1718,7 @@ commands that the menu names keep that entry alone, and
                                         :type (car case)
                                         :mode (cadr case)))))
         (should (= 3 (length cell)))
-        (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))))))
+        (should (eq 'dired-ignored (get-text-property 0 'face cell)))))))
 
 (ert-deftest tired-mode-cell-keeps-a-deviating-mode-plain ()
   "A mode that departs from the expectation of its type stays plain."
@@ -1749,15 +1755,15 @@ commands that the menu names keep that entry alone, and
           (world (tired--mode-cell
                   (tired--entry-create :name "b" :type 'file
                                        :mode "-rw-r--rw-"))))
-      (should (eq 'tired-perm-write-face
+      (should (eq 'dired-perm-write
                   (get-text-property 5 'face group)))
-      (should (eq 'tired-perm-write-face
+      (should (eq 'dired-perm-write
                   (get-text-property 5 'font-lock-face group)))
       (should-not (get-text-property 2 'face group))
       (should-not (get-text-property 8 'face group))
-      (should (eq 'tired-perm-write-face
+      (should (eq 'dired-perm-write
                   (get-text-property 8 'face world)))
-      (should (eq 'tired-perm-write-face
+      (should (eq 'dired-perm-write
                   (get-text-property 8 'font-lock-face world)))
       (should-not (get-text-property 5 'face world)))))
 
@@ -1774,7 +1780,7 @@ commands that the menu names keep that entry alone, and
                  (tired--mode-cell
                   (tired--entry-create :name "fifo" :type 'special
                                        :mode "prw-rw-rw-"))))
-    (should (eq 'tired-perm-write-face
+    (should (eq 'dired-perm-write
                 (get-text-property
                  5 'face
                  (tired--mode-cell
@@ -1932,7 +1938,7 @@ No walk reads it, so the empty-directory mark cannot know its size."
            (list (concat (regexp-quote root) "sub/"))))
       (tired root)
       (should-not (tired--directory-empty-p (expand-file-name "sub" root)))
-      (should (eq 'tired-directory-face
+      (should (eq 'dired-directory
                   (tired-test--cell-face (tired-test--entry "sub"))))
       (should (zerop (tired--entry-size (tired-test--entry "sub")))))))
 
@@ -3060,7 +3066,7 @@ subprocess output, so a walk would starve every process."
     (tired-test--with-deferred-sizes
       (make-directory (expand-file-name "hollow" root))
       (tired root)
-      (should (eq 'tired-directory-face
+      (should (eq 'dired-directory
                   (tired-test--cell-face (tired-test--entry "hollow"))))
       (should (zerop (tired--entry-size (tired-test--entry "hollow")))))))
 
@@ -3108,22 +3114,36 @@ Batch Emacs runs no display, so the test calls the hook itself."
       (should (tired-entry-broken entry))
       (should-not (tired-entry-broken (tired-test--entry "link")))
       (setq cell (tired--name-cell entry))
-      (should (eq 'tired-broken-symlink-face (get-text-property 0 'face cell)))
-      (should (eq 'tired-broken-symlink-face
+      (should (eq 'dired-broken-symlink (get-text-property 0 'face cell)))
+      (should (eq 'dired-broken-symlink
                   (get-text-property (length "dead -> ") 'face cell))))))
+
+(ert-deftest tired-name-cell-paints-symlink-target-like-dired ()
+  "A symlink target takes the Dired target face."
+  (tired-test--with-fixture
+    (make-symbolic-link "sub" (expand-file-name "dirlink"))
+    (tired root)
+    (let ((target-face
+           (lambda (name)
+             (get-text-property
+              (+ (length name) (length " -> "))
+              'face
+              (tired--name-cell (tired-test--entry name))))))
+      (should (eq 'default (funcall target-face "link")))
+      (should (eq 'dired-directory (funcall target-face "dirlink"))))))
 
 (ert-deftest tired-name-cell-fontifies-ignored-suffix ()
   "A name that matches `completion-ignored-extensions' gets the ignored face."
   (tired-test--with-fixture
     (with-temp-file (expand-file-name "alpha.elc") (insert "x"))
     (tired root)
-    (should (eq 'tired-ignored-face
+    (should (eq 'dired-ignored
                 (tired-test--cell-face (tired-test--entry "alpha.elc"))))
     (should-not (tired-test--cell-face (tired-test--entry "alpha.txt")))
     (should (equal (tired--ignored-regexp) (tired--ignored-regexp)))))
 
 (ert-deftest tired-name-cell-marks-an-empty-directory ()
-  "A directory whose subtree holds no byte takes `tired-ignored-face'.
+  "A directory whose subtree holds no byte takes `dired-ignored'.
 The slash follows the name, so the row dims as one run."
   (tired-test--with-fixture
     (make-directory (expand-file-name "hollow" root))
@@ -3132,12 +3152,12 @@ The slash follows the name, so the row dims as one run."
     (let* ((entry (tired-test--entry "hollow"))
            (cell (tired--name-cell entry)))
       (should (zerop (tired--directory-total (tired-entry-path entry))))
-      (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))
-      (should (eq 'tired-ignored-face
+      (should (eq 'dired-ignored (get-text-property 0 'face cell)))
+      (should (eq 'dired-ignored
                   (get-text-property 0 'font-lock-face cell)))
-      (should (eq 'tired-ignored-face
+      (should (eq 'dired-ignored
                   (get-text-property (1- (length cell)) 'face cell))))
-    (should (eq 'tired-directory-face
+    (should (eq 'dired-directory
                 (tired-test--cell-face (tired-test--entry "sub"))))))
 
 (ert-deftest tired-name-cell-marks-a-subtree-of-empty-files ()
@@ -3147,7 +3167,7 @@ The slash follows the name, so the row dims as one run."
     (with-temp-file (expand-file-name "hollow/blank.txt") nil)
     (tired root)
     (tired-test--flush-sizes)
-    (should (eq 'tired-ignored-face
+    (should (eq 'dired-ignored
                 (tired-test--cell-face (tired-test--entry "hollow"))))))
 
 (ert-deftest tired-name-face-marks-an-empty-directory-without-the-column ()
@@ -3157,14 +3177,14 @@ The slash follows the name, so the row dims as one run."
       (make-directory (expand-file-name "hollow" root))
       (tired root)
       (tired-test--flush-sizes)
-      (should (eq 'tired-ignored-face
+      (should (eq 'dired-ignored
                   (tired-test--cell-face (tired-test--entry "hollow")))))))
 
 (ert-deftest tired-refresh-recomputes-a-live-total ()
   "A refresh re-walks a shown directory, so a new file clears the dim.
 A total young enough for `tired-size-cache-ttl' would otherwise
-keep `tired-ignored-face' and a zero size cell until that window
-ends, even though the refresh just read the new file from disk."
+keep `dired-ignored' and a zero size cell until that window ends,
+even though the refresh just read the new file from disk."
   (tired-test--with-fixture
     (let ((tired-collapse-single-child nil))
       (make-directory (expand-file-name "hollow" root))
@@ -3172,14 +3192,14 @@ ends, even though the refresh just read the new file from disk."
       (tired-test--flush-sizes)
       (should (zerop (tired--directory-total
                       (expand-file-name "hollow" root))))
-      (should (eq 'tired-ignored-face
+      (should (eq 'dired-ignored
                   (tired-test--printed-name-face "hollow")))
       (with-temp-file (expand-file-name "hollow/new.txt") (insert "bytes"))
       (tired-refresh)
       (tired-test--flush-sizes)
       (should (= 5 (tired--directory-total
                     (expand-file-name "hollow" root))))
-      (should (eq 'tired-directory-face
+      (should (eq 'dired-directory
                   (tired-test--printed-name-face "hollow"))))))
 
 (ert-deftest tired-refresh-keeps-a-forced-walk-until-a-window-shows ()
@@ -3215,7 +3235,7 @@ forced walk waits for the display that follows."
                (lambda (&rest args)
                  (setq reads (1+ reads))
                  (apply original args))))
-      (should (eq 'tired-directory-face
+      (should (eq 'dired-directory
                   (tired--name-face
                    (tired--entry-create :name "sub"
                                         :path "/ssh:host:/tmp/sub"
@@ -3231,7 +3251,7 @@ forced walk waits for the display that follows."
       (tired root)
       (should (eq 'bold (tired-test--cell-face
                          (tired-test--entry "alpha.txt"))))
-      (should (eq 'tired-directory-face
+      (should (eq 'dired-directory
                   (tired-test--cell-face (tired-test--entry "sub"))))
       ;; The first matching rule wins.
       (should (eq 'bold (tired--name-face (tired-test--entry "beta.txt")))))))
@@ -3282,8 +3302,8 @@ forced walk waits for the display that follows."
       (with-temp-file (expand-file-name "name.txt/keep.txt") (insert "x"))
       (tired root)
       (let ((cell (tired--name-cell (tired-test--entry "name.txt"))))
-        (should (eq 'tired-directory-face (get-text-property 0 'face cell)))
-        (should (eq 'tired-directory-face (get-text-property 4 'face cell)))))))
+        (should (eq 'dired-directory (get-text-property 0 'face cell)))
+        (should (eq 'dired-directory (get-text-property 4 'face cell)))))))
 
 (ert-deftest tired-name-faces-paint-the-extension-of-a-collapsed-row ()
   "A collapsed row paints the base name, never the directory chain."
@@ -3302,7 +3322,7 @@ forced walk waits for the display that follows."
              (cell (tired--name-cell entry)))
         (should (tired-entry-collapsed entry))
         ;; "chain/a/" keeps the directory face.
-        (should (eq 'tired-directory-face (get-text-property 0 'face cell)))
+        (should (eq 'dired-directory (get-text-property 0 'face cell)))
         ;; ".txt" takes the color.
         (should (eq 'bold (get-text-property 15 'face cell)))))))
 
@@ -3318,8 +3338,8 @@ forced walk waits for the display that follows."
   (tired-test--with-fixture
     (tired root)
     (let ((cell (tired--name-cell (tired-test--entry "sub"))))
-      (should (eq 'tired-directory-face (get-text-property 0 'face cell)))
-      (should (eq 'tired-directory-face
+      (should (eq 'dired-directory (get-text-property 0 'face cell)))
+      (should (eq 'dired-directory
                   (get-text-property 0 'font-lock-face cell))))))
 
 (ert-deftest tired-file-size-cell-carries-the-size-face ()
@@ -3358,10 +3378,10 @@ stays in `tired-date'."
                    :mtime 1))
            (cell (tired--date-cell entry)))
       (should (string= cell (format-time-string tired-date-format 1)))
-      (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))
-      (should (eq 'tired-ignored-face
+      (should (eq 'dired-ignored (get-text-property 0 'face cell)))
+      (should (eq 'dired-ignored
                   (get-text-property 0 'font-lock-face cell)))
-      (should (eq 'tired-ignored-face
+      (should (eq 'dired-ignored
                   (get-text-property (1- (length cell)) 'face cell)))))
   (let ((tired-short-date t))
     (let* ((entry (tired--entry-create
@@ -3371,8 +3391,8 @@ stays in `tired-date'."
                    :mtime 1))
            (cell (tired--date-cell entry)))
       (should (string= cell (format-time-string "%y%m%d%H%M" 1)))
-      (should (eq 'tired-ignored-face (get-text-property 0 'face cell)))
-      (should (eq 'tired-ignored-face (get-text-property 9 'face cell))))))
+      (should (eq 'dired-ignored (get-text-property 0 'face cell)))
+      (should (eq 'dired-ignored (get-text-property 9 'face cell))))))
 
 (ert-deftest tired-ignored-date-directory-is-a-user-option ()
   "The store directory of the dim is an option, and nil turns it off."
@@ -3413,7 +3433,7 @@ stays in `tired-date'."
         (if (nth 1 case)
             (progn
               (should (eq 'tired-date (get-text-property 0 'face cell)))
-              (should-not (eq 'tired-ignored-face
+              (should-not (eq 'dired-ignored
                               (get-text-property 0 'face cell))))
           (should (equal "" cell)))))))
 
@@ -3465,7 +3485,7 @@ stays in `tired-date'."
         (progn
           (font-lock-ensure)
           (tired-test--goto "sub")
-          (should (eq 'tired-directory-face
+          (should (eq 'dired-directory
                       (get-text-property (point) 'font-lock-face)))
           (tired-test--goto "alpha.txt")
           (should (eq 'bold (get-text-property (point) 'face))))
@@ -5370,13 +5390,11 @@ again under the stub."
            (cell (tired--name-cell (car row)))
            (file-start (length "chain/a/")))
       (should (equal (substring-no-properties cell) "chain/a/file.elc"))
-      (should (eq (get-text-property 0 'face cell) 'tired-directory-face))
-      (should (eq (get-text-property (1- file-start) 'face cell)
-                  'tired-directory-face))
-      (should (eq (get-text-property file-start 'face cell)
-                  'tired-ignored-face))
-      (should (eq (get-text-property file-start 'font-lock-face cell)
-                  'tired-ignored-face)))))
+      (should (eq 'dired-directory (get-text-property 0 'face cell)))
+      (should (eq 'dired-directory (get-text-property (1- file-start) 'face cell)))
+      (should (eq 'dired-ignored (get-text-property file-start 'face cell)))
+      (should (eq 'dired-ignored
+                  (get-text-property file-start 'font-lock-face cell))))))
 
 (ert-deftest tired-toggle-collapse-shows-real-rows ()
   "C switches between the collapsed row and the directory row."
@@ -6343,10 +6361,9 @@ printed text that holds the sigil."
       (insert-file-contents file)
       (should-not (search-forward "focus-" nil t)))))
 
-(ert-deftest tired-flagged-deletion-face-inherits-dired-flagged ()
-  "The flag face follows the Dired face, so a theme colors both."
-  (should (eq (face-attribute 'tired-flagged-deletion :inherit)
-              'dired-flagged)))
+(ert-deftest tired-flagged-deletion-face-is-removed ()
+  "The flag overlay uses the built-in `dired-flagged' face."
+  (should-not (facep 'tired-flagged-deletion)))
 
 (ert-deftest tired-delete-flags-the-targets-and-clears-the-selection ()
   "A delayed delete moves the selected rows into the flag set.
@@ -6380,9 +6397,9 @@ The countdown starts once and the files stay on the disk."
         (should (equal (mapcar (lambda (overlay) (overlay-get overlay 'face))
                                (seq-filter
                                 (lambda (overlay)
-                                  (overlay-get overlay 'tired-flagged-deletion))
+                                  (overlay-get overlay 'tired--flagged-deletion))
                                 (overlays-in (point-min) (point-max))))
-                       '(tired-flagged-deletion)))))))
+                       '((dired-flagged (:extend t)))))))))
 
 (ert-deftest tired-redraw-paints-a-flagged-row ()
   "A redraw paints the flag again, because the print erases it."
@@ -6392,11 +6409,12 @@ The countdown starts once and the files stay on the disk."
         (tired root)
         (tired-test--goto "alpha.txt")
         (tired-delete)
-        (remove-overlays (point-min) (point-max) 'tired-flagged-deletion t)
+        (remove-overlays (point-min) (point-max)
+                         'tired--flagged-deletion t)
         (tired--redraw)
         (should (seq-find (lambda (overlay)
-                            (eq (overlay-get overlay 'face)
-                                'tired-flagged-deletion))
+                            (equal (overlay-get overlay 'face)
+                                   '(dired-flagged (:extend t))))
                           (overlays-in (point-min) (point-max))))))))
 
 (ert-deftest tired-mode-line-reports-flagged-rows ()

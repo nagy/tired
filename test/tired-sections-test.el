@@ -693,23 +693,33 @@ mirrors each face into `font-lock-face'."
          (bare (tired--sqlite-column-label '("0" "total" "" 0 nil 0))))
     (should (equal label "id INTEGER NOT NULL PRIMARY KEY"))
     (should (eq (get-text-property 0 'face label)
-                'tired-sqlite-column-face))
+                'font-lock-variable-name-face))
     (should (eq (get-text-property 2 'face label) nil))
     (should (eq (get-text-property 3 'face label)
-                'tired-sqlite-type-face))
+                'font-lock-type-face))
     (should (eq (get-text-property 11 'face label)
-                'tired-sqlite-constraint-face))
+                'font-lock-keyword-face))
     (should (eq (get-text-property 20 'face label)
-                'tired-sqlite-constraint-face))
+                'font-lock-keyword-face))
     (should (equal bare "total"))
     (should (eq (get-text-property 0 'face bare)
-                'tired-sqlite-column-face))
+                'font-lock-variable-name-face))
     (let ((cell (tired--section-cell
                  (tired--section-create :label label :path "/x" :line 1))))
       (should (eq (get-text-property 0 'font-lock-face cell)
-                  'tired-sqlite-column-face))
+                  'font-lock-variable-name-face))
       (should (eq (get-text-property 3 'font-lock-face cell)
-                  'tired-sqlite-type-face)))))
+                  'font-lock-type-face)))))
+
+(ert-deftest tired-section-token-faces-are-font-lock-built-ins ()
+  "The SQLite and Parquet rows use the Font Lock faces directly."
+  (dolist (face '(tired-sqlite-column-face
+                  tired-sqlite-type-face
+                  tired-sqlite-constraint-face
+                  tired-parquet-name-face
+                  tired-parquet-type-face
+                  tired-parquet-constraint-face))
+    (should-not (facep face))))
 
 (ert-deftest tired-sqlite-table-action-opens-sqlite-mode ()
   "RET on a table section opens the database at that table."
@@ -1327,15 +1337,16 @@ A MAP field does the same for its key and its value."
          (label (tired--parquet-field-label field)))
     (should (equal label
                    "price FIXED_LEN_BYTE_ARRAY [5] DECIMAL (10,2) OPTIONAL id=3"))
-    (should (eq (get-text-property 0 'face label) 'tired-parquet-name-face))
+    (should (eq (get-text-property 0 'face label)
+                'font-lock-variable-name-face))
     (should (eq (get-text-property (string-search "FIXED" label) 'face label)
-                'tired-parquet-type-face))
+                'font-lock-type-face))
     (should (eq (get-text-property (string-search "DECIMAL" label) 'face label)
-                'tired-parquet-type-face))
+                'font-lock-type-face))
     (should (eq (get-text-property (string-search "OPTIONAL" label) 'face label)
-                'tired-parquet-constraint-face))
+                'font-lock-keyword-face))
     (should (eq (get-text-property (string-search "id=" label) 'face label)
-                'tired-parquet-constraint-face))))
+                'font-lock-keyword-face))))
 
 (ert-deftest tired-parquet-sections-stay-out-of-a-foreign-file ()
   "A file with no footer has no sections."
