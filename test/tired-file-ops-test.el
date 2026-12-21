@@ -140,8 +140,7 @@
       (delete-directory directory t))))
 
 (ert-deftest tired-copy-and-move-reject-a-shared-destination ()
-  "Copy and move refuse a batch whose sources reach one destination.
-No source, no destination and no undo action changes."
+  "Copy and move refuse a batch whose sources reach one destination."
   (dolist (verb '(tired-copy tired-move))
     (ert-info ((format "%s" verb))
       (tired-test--with-fixture
@@ -208,9 +207,7 @@ No source, no destination and no undo action changes."
         (should-not (file-exists-p destination))))))
 
 (ert-deftest tired-move-of-a-collapsed-leaf-keeps-the-chain-row ()
-  "Move of a collapsed leaf keeps the chain row on the same line.
-The destination keeps its own row, so point follows that row even
-though the moved leaf sits inside the destination directory now."
+  "Move of a collapsed leaf keeps the chain row on the same line."
   (tired-test--with-fixture
     (tired-test--with-trash
       (make-directory (expand-file-name "foo/a/b/c" root) t)
@@ -237,8 +234,7 @@ though the moved leaf sits inside the destination directory now."
       (should-not (file-exists-p (expand-file-name "renamed.txt" root))))))
 
 (ert-deftest tired-rename-renames-a-visiting-buffer ()
-  "A renamed file takes its open buffer along, as wdired does.
-The buffer keeps the modified flag that the user set."
+  "A renamed file takes its open buffer along, as wdired does."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -332,8 +328,7 @@ The buffer keeps the modified flag that the user set."
             (kill-buffer listing)))))))
 
 (ert-deftest tired-move-takes-a-visiting-buffer-along ()
-  "A move moves the visited path and `default-directory' of its buffer.
-Undo and redo move both back and forward again."
+  "A move moves the visited path and `default-directory' of its buffer."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -456,9 +451,7 @@ Undo and redo move both back and forward again."
                        (expand-file-name "sub/alpha.txt" root))))))))
 
 (ert-deftest tired-rename-rejects-a-vanished-path ()
-  "A row whose path left the disk signals a user error.
-An external move removes the path between two refreshes, so the
-command reaches a row that the disk no longer holds."
+  "A row whose path left the disk signals a user error."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -670,9 +663,7 @@ command reaches a row that the disk no longer holds."
     (tired-abort-edits)))
 
 (ert-deftest tired-name-edit-keys-live-in-the-edit-mode ()
-  "The name edit and its commit take the keys of the edit mode alone.
-The mode map keeps `D' on the flagging delete, and the immediate
-delete takes the menu entry beside it."
+  "The name edit and its commit take the keys of the edit mode alone."
   (tired-test--with-fixture
     (tired root)
     (should (eq (lookup-key tired-name-edit-mode-map (kbd "C-c C-c"))
@@ -682,9 +673,7 @@ delete takes the menu entry beside it."
     (should (eq (lookup-key tired-mode-map (kbd "D")) #'tired-delete))))
 
 (ert-deftest tired-rename-and-edit-names-keep-a-tilde-a-plain-name ()
-  "A name of ~ stays a file name in the shown directory.
-`expand-file-name' would read it as the home directory, so the
-target joins the directory and the name as plain text."
+  "A name of ~ stays a file name in the shown directory."
   (dolist (case `((tired-rename . ,(lambda ()
                                   (tired-test--goto "alpha.txt")
                                   (tired-rename "~")))
@@ -702,8 +691,7 @@ target joins the directory and the name as plain text."
                        (expand-file-name "alpha.txt" root))))))))
 
 (ert-deftest tired-rename-and-edit-names-reject-a-directory-target ()
-  "A rename and a commit keep the subtree of a directory.
-The trash would take the whole subtree, so both signal."
+  "A rename and a commit keep the subtree of a directory."
   (dolist (case `((tired-rename . ,(lambda ()
                                   (tired-test--goto "alpha.txt")
                                   (should-error (tired-rename "sub")
@@ -808,9 +796,7 @@ The trash would take the whole subtree, so both signal."
       (should (file-regular-p (expand-file-name "sub/inner.txt" root))))))
 
 (ert-deftest tired-edit-names-keeps-a-failed-name-editable ()
-  "A rename that fails keeps its row, and the other rows turn read only.
-A name longer than the file system allows makes `rename-file'
-signal after the check passed."
+  "A rename that fails keeps its row, and the other rows turn read only."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -836,9 +822,7 @@ signal after the check passed."
         (should (file-regular-p (expand-file-name "one.txt" root)))))))
 
 (ert-deftest tired-file-commands-refuse-while-names-are-editable ()
-  "A file command signals while the names accept changes.
-Its redraw would draw nothing, so the listing would disagree with
-the disk."
+  "A file command signals while the names accept changes."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -886,9 +870,7 @@ the disk."
       (should-not (file-exists-p (expand-file-name "fresh.txt" root))))))
 
 (ert-deftest tired-copy-and-move-ask-for-a-destination ()
-  "Copy and move ask in the minibuffer when the dwim rule finds no target.
-A frame with one window shows no other Tired buffer, and a nil
-`tired-dwim-target' asks even when a second window shows one."
+  "Copy and move ask in the minibuffer when the dwim rule finds no target."
   (dolist (case '((tired-copy read-directory-name "out" "out/alpha.txt")
                   (tired-move read-file-name "renamed.txt" "renamed.txt")))
     (pcase-let ((`(,verb ,reader ,answer ,result) case))
@@ -927,9 +909,7 @@ A frame with one window shows no other Tired buffer, and a nil
                     (delete-directory other t)))))))))))
 
 (ert-deftest tired-copy-and-move-use-another-window-directory-at-once ()
-  "Copy and move with another Tired window ask no question.
-The command acts at once and joins the undo stack, so `tired-undo'
-reverses it again."
+  "Copy and move with another Tired window ask no question."
   (dolist (verb '(tired-copy tired-move))
     (ert-info ((format "%s" verb))
       (tired-test--with-fixture
@@ -964,9 +944,7 @@ reverses it again."
               (delete-directory other t))))))))
 
 (ert-deftest tired-copy-refreshes-the-destination-window ()
-  "Copy shows the new entry in the Tired buffer of the destination.
-The destination window holds no watch on a path that it does not
-list yet, so the command refreshes that listing itself."
+  "Copy shows the new entry in the Tired buffer of the destination."
   (tired-test--with-fixture
     (tired-test--with-trash
       (let ((other (file-name-as-directory
@@ -1048,9 +1026,7 @@ list yet, so the command refreshes that listing itself."
       (should-not (tired--other-tired-directory)))))
 
 (ert-deftest tired-trash-directory-defaults-to-a-session-directory ()
-  "A nil option names a per-process directory under the temp dir.
-Two Emacs sessions must not share one trash, so the default name
-carries the process id.  A set option wins."
+  "A nil option names a per-process directory under the temp dir."
   (let ((tired-trash-directory nil))
     (should (equal (tired--trash-root)
                    (expand-file-name
@@ -1060,9 +1036,7 @@ carries the process id.  A set option wins."
     (should (equal (tired--trash-root) "/tmp/my-trash/"))))
 
 (ert-deftest tired-file-ops-options-are-user-options ()
-  "Every knob of the file commands reaches Custom and keeps its type.
-The undo hook is the one place a global undo package takes over, so
-it must be a defcustom and not a plain defvar."
+  "Every knob of the file commands reaches Custom and keeps its type."
   (dolist (case '((tired-trash-directory . choice)
                   (tired-undo-push-functions . hook)))
     (ert-info ((format "%s" (car case)))
@@ -1323,10 +1297,7 @@ it must be a defcustom and not a plain defvar."
       (should (equal (tired-entry-name (tired--row-at-point)) "alpha.txt")))))
 
 (ert-deftest tired-delete-of-a-collapsed-leaf-keeps-the-chain-row ()
-  "Delete of a collapsed leaf keeps the chain row on the same line.
-A single-entry chain shows one row for `foo/a/b/c'.  The delete of
-the empty directory `c' leaves `foo/a/b' on that line, so point
-must stay there instead of moving down to the row below."
+  "Delete of a collapsed leaf keeps the chain row on the same line."
   (tired-test--with-fixture
     (tired-test--with-trash
       (make-directory (expand-file-name "foo/a/b/c" root) t)
@@ -1336,9 +1307,7 @@ must stay there instead of moving down to the row below."
       (should (equal (tired-entry-name (tired--row-at-point)) "foo/a/b")))))
 
 (ert-deftest tired-delete-of-a-nested-collapsed-leaf-keeps-the-chain-row ()
-  "A nested collapsed row keeps its line when its leaf leaves.
-The row above it stays, so point follows that row and not the row
-far below."
+  "A nested collapsed row keeps its line when its leaf leaves."
   (tired-test--with-fixture
     (tired-test--with-trash
       (make-directory (expand-file-name "sub/one/two/three" root) t)
@@ -1351,9 +1320,7 @@ far below."
                      "one/two")))))
 
 (ert-deftest tired-delete-of-the-last-expanded-file-keeps-the-row-above ()
-  "Delete of the last expanded file stops on the row that remains.
-The plain name order puts the Org file below every other file, so
-the test binds `tired-sort-by-extension' to nil."
+  "Delete of the last expanded file stops on the row that remains."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired-test--write "notes.org" "* Intro\n* Body\n")
@@ -1366,10 +1333,7 @@ the test binds `tired-sort-by-extension' to nil."
         (should (equal (tired-entry-name (tired--row-at-point)) "link"))))))
 
 (ert-deftest tired-delete-past-point-reaches-the-next-surviving-entry ()
-  "Delete of a run that covers point moves point below the whole run.
-The row below point leaves the listing too, so the plain next row
-is gone.  Point must land on the first row that stays below the
-run, not on the first line."
+  "Delete of a run that covers point moves point below the whole run."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -1399,8 +1363,7 @@ run, not on the first line."
       (should (equal (tired-entry-name (tired--row-at-point)) "alpha.txt")))))
 
 (ert-deftest tired-delete-reports-partial-failure ()
-  "A vanished target does not stop the remaining targets.
-The command prints one line that names the failed path."
+  "A vanished target does not stop the remaining targets."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -1614,9 +1577,7 @@ The command prints one line that names the failed path."
         (should-error (tired-redo) :type 'user-error)))))
 
 (ert-deftest tired-redo-deletes-the-entry-again ()
-  "Redo moves a restored entry back into the trash.
-One action keeps one trash name, so a cycle grows no entry and
-loses no byte."
+  "Redo moves a restored entry back into the trash."
   (tired-test--with-fixture
     (tired-test--with-trash
       (tired root)
@@ -1822,9 +1783,7 @@ loses no byte."
       (should-error (tired-redo) :type 'user-error))))
 
 (ert-deftest tired-undo-and-redo-reach-the-user-through-a-keysym ()
-  "The undo and redo keysyms run their command.
-A keyboard that carries the key sends the event, so the command
-needs no `M-x' visit."
+  "The undo and redo keysyms run their command."
   (dolist (case '(("<redo>" . tired-redo) ("<undo>" . tired-undo)))
     (ert-info ((format "%s" (car case)))
       (tired-test--with-fixture

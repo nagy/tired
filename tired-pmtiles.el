@@ -56,26 +56,16 @@
   "Length in bytes of a PMTiles version 3 header.")
 
 (defconst tired-pmtiles-metadata-limit (* 4 1024 1024)
-  "Largest metadata range, in bytes, that a PMTiles reader accepts.
-A metadata object holds the names and fields of the vector layers,
-so a file of a few thousand layers keeps one well below a megabyte.
-A larger range returns nil, which bounds the memory that one listing
-row costs.  The same limit bounds the decompressed bytes of a gzip
-metadata section.")
+  "Largest metadata range, in bytes, that a PMTiles reader accepts.")
 
 (defconst tired--pmtiles-deflate-ratio 1032
-  "Largest expansion ratio of a DEFLATE stream, in bytes per byte.
-A length-distance pair of 258 bytes takes at least two bits, so a
-compressed byte expands to at most 1032 bytes.")
+  "Largest expansion ratio of a DEFLATE stream, in bytes per byte.")
 
 (defconst tired--pmtiles-gzip-timeout 5
-  "Seconds a gzip child may run before the reader stops it.
-The metadata cap already bounds its output; the deadline bounds a
-stuck child.")
+  "Seconds a gzip child may run before the reader stops it.")
 
 (defun tired--pmtiles-le32 (string start)
-  "Return the little-endian 32-bit integer of STRING at START.
-STRING is a unibyte string."
+  "Return the little-endian 32-bit integer of STRING at START."
   (declare (pure t) (side-effect-free t))
   (+ (aref string start)
      (ash (aref string (+ start 1)) 8)
@@ -83,18 +73,13 @@ STRING is a unibyte string."
      (ash (aref string (+ start 3)) 24)))
 
 (defun tired--pmtiles-le64 (string start)
-  "Return the little-endian 64-bit integer of STRING at START.
-STRING is a unibyte string."
+  "Return the little-endian 64-bit integer of STRING at START."
   (declare (pure t) (side-effect-free t))
   (+ (tired--pmtiles-le32 string start)
      (ash (tired--pmtiles-le32 string (+ start 4)) 32)))
 
 (defun tired--pmtiles-range (path start end)
-  "Return the bytes of PATH from START to END as a unibyte string.
-Return nil when START is not below END.
-`insert-file-contents-literally' seeks on a local file, so a range
-read costs the bytes that the caller asks for and never the whole
-archive."
+  "Return the bytes of PATH from START to END as a unibyte string."
   (declare (side-effect-free t))
   (when (< start end)
     (condition-case nil
@@ -105,10 +90,7 @@ archive."
       (error nil))))
 
 (defun tired--pmtiles-header (path)
-  "Return the metadata range and compression of PATH as a plist.
-The keys are `:offset', `:length' and `:compression'.  Return nil
-when PATH is too short, carries no PMTiles version 3 magic, or names
-a metadata range past `tired-pmtiles-metadata-limit'."
+  "Return the metadata range and compression of PATH as a plist."
   (declare (side-effect-free t))
   (let ((header (tired--pmtiles-range path 0 tired--pmtiles-header-length)))
     (when (and header
@@ -126,11 +108,7 @@ a metadata range past `tired-pmtiles-metadata-limit'."
                 :compression compression))))))
 
 (defun tired--pmtiles-gunzip (string limit)
-  "Return the gunzipped bytes of STRING, or nil when they pass LIMIT.
-Run gzip through a pipe and stop the process as soon as its output
-exceeds LIMIT or `tired--pmtiles-gzip-timeout' seconds pass, so a
-compressed stream cannot expand without bound.  Return nil when gzip
-is absent, exits with an error, or the process fails."
+  "Return the gunzipped bytes of STRING, or nil when they pass LIMIT."
   (when-let* ((program (executable-find "gzip")))
     (condition-case nil
         (let* ((chunks nil)
@@ -192,9 +170,7 @@ is absent, exits with an error, or the process fails."
       (error nil))))
 
 (defun tired--pmtiles-inflate (string)
-  "Return the zlib-decompressed bytes of gzip STRING, or nil.
-Return nil when decompression fails or the output passes
-`tired-pmtiles-metadata-limit'."
+  "Return the zlib-decompressed bytes of gzip STRING, or nil."
   (when (fboundp 'zlib-decompress-region)
     (with-temp-buffer
       (set-buffer-multibyte nil)
@@ -206,12 +182,7 @@ Return nil when decompression fails or the output passes
         (buffer-string)))))
 
 (defun tired--pmtiles-decompress (string compression)
-  "Return the JSON text of STRING under COMPRESSION, or nil.
-A gzip stream goes through `zlib-decompress-region' when its
-compressed length times `tired--pmtiles-deflate-ratio' stays under
-the metadata limit, and otherwise through `tired--pmtiles-gunzip',
-which caps its output.  A failed zlib stream tries the capped path.
-Brotli and zstd return nil."
+  "Return the JSON text of STRING under COMPRESSION, or nil."
   (cond
    ((= compression 1)
     (decode-coding-string string 'utf-8))
@@ -225,10 +196,7 @@ Brotli and zstd return nil."
    (t nil)))
 
 (defun tired--pmtiles-metadata (path)
-  "Return the JSON metadata of the PMTiles archive at PATH.
-The value is a hash table, or nil when the header is unreadable, the
-metadata range is short, the compression is unsupported or the JSON
-does not parse."
+  "Return the JSON metadata of the PMTiles archive at PATH."
   (when-let* ((header (tired--pmtiles-header path))
               (offset (plist-get header :offset))
               (length (plist-get header :length))
@@ -245,10 +213,7 @@ does not parse."
           (error nil))))))
 
 (defun tired-pmtiles-vector-layers (path)
-  "Return the vector layer ids of the PMTiles archive at PATH as a list.
-Each id is a string in metadata order.  Return nil when PATH has no
-readable PMTiles metadata or when its `vector_layers' array is
-missing."
+  "Return the vector layer ids of the PMTiles archive at PATH as a list."
   (let ((metadata (tired--pmtiles-metadata path)))
     (when (hash-table-p metadata)
       (let ((layers (gethash "vector_layers" metadata)))

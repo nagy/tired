@@ -157,62 +157,29 @@
   "Counter that makes names inside the session trash unique.")
 
 (defcustom tired-trash-directory nil
-  "Directory that holds paths removed during this session.
-A nil value means the session default: a directory under the
-variable `temporary-file-directory' whose name holds the user id and
-the Emacs process id, so two Emacs sessions never share one trash.  Set
-the value to keep the removed paths elsewhere, for example under
-`~/.local/state/tired/trash/'.
-
-`tired-delete' moves its targets here.  A copy or a move that
-replaces a path puts the old path here first.  `tired-undo' moves
-the path back.  The system clears a temporary directory when the
-machine reboots, so a path removed before a reboot does not come
-back.  Emacs copies the path and then deletes it when the trash sits
-on another file system."
+  "Directory that holds paths removed during this session."
   :type '(choice (const :tag "Per-session temporary directory" nil)
                  directory)
   :group 'tired)
 
 (defcustom tired-undo-push-functions nil
-  "Abnormal hook that takes every undoable Tired action.
-Each function receives DESCRIPTION and FUNCTION.  DESCRIPTION is a
-string that names the action.  FUNCTION reverts the action and
-takes no argument.  While the hook is empty, Tired keeps the
-action on `tired--undo-actions' for `tired-undo'."
+  "Abnormal hook that takes every undoable Tired action."
   :type 'hook
   :group 'tired)
 
 (defcustom tired-rename-visiting-buffer t
-  "When non-nil, file commands follow a moved or renamed path.
-The buffer of a renamed or moved file takes the new name through
-`set-visited-file-name', as `dired-rename-file' does, and the
-buffer of a file below a renamed directory takes the new directory
-prefix, as `dired-rename-subdir' does.  `default-directory' follows
-the file.  A Tired buffer that lists a moved directory or a
-directory below it points at the new directory.  A file buffer
-name that another buffer holds becomes unique with a suffix such as
-`<2>', and `uniquify' shapes that name when the library holds.  A
-nil value leaves every buffer name and directory as they stand."
+  "When non-nil, file commands follow a moved or renamed path."
   :type 'boolean
   :group 'tired)
 
 (defvar tired--undo-actions nil
-  "Stack of actions as (DESCRIPTION UNDO-FUNCTION REDO-FUNCTION) lists.
-The most recent action comes first, and both functions take no
-argument and return the number of paths that moved.  The two
-functions share one lexical state, so a cycle of undo and redo
-reuses one trash name per path.")
+  "Stack of actions as (DESCRIPTION UNDO-FUNCTION REDO-FUNCTION) lists.")
 
 (defvar tired--redo-actions nil
-  "Stack of actions that `tired-undo' reversed.
-`tired-redo' redoes the most recent one first.  Every new file
-command empties the stack, so a redo never overwrites later work.")
+  "Stack of actions that `tired-undo' reversed.")
 
 (defun tired--trash-root ()
-  "Return the directory that holds this session's removed paths.
-Serve `tired-trash-directory' when the user set it, and the
-per-process temporary directory otherwise."
+  "Return the directory that holds this session's removed paths."
   (declare (side-effect-free t))
   (or tired-trash-directory
       (expand-file-name (format "tired-trash-%d-%d/" (user-uid) (emacs-pid))
@@ -243,16 +210,11 @@ per-process temporary directory otherwise."
     target))
 
 (defun tired--restore-path (trash-path original)
-  "Move TRASH-PATH back to ORIGINAL.
-Do nothing when TRASH-PATH is gone, or when ORIGINAL exists again.
-Return non-nil when the move happened."
+  "Move TRASH-PATH back to ORIGINAL."
   (tired--move-path trash-path original))
 
 (defun tired--move-path (from to)
-  "Move FROM to TO and return non-nil when the move happened.
-Change nothing when FROM is absent, or when TO exists, so a cycle
-of undo and redo never overwrites a path that a user made in the
-meantime."
+  "Move FROM to TO and return non-nil when the move happened."
   (when (and (tired--path-exists-p from)
              (not (tired--path-exists-p to)))
     (make-directory (file-name-directory to) t)
@@ -260,20 +222,13 @@ meantime."
     t))
 
 (defun tired--parking-slot (target slots)
-  "Give TARGET a trash slot in SLOTS and return SLOTS.
-SLOTS holds (PATH . TRASH-NAME) conses.  Add a free trash name for
-TARGET when SLOTS holds none for it, so one name serves every
-cycle of one action and the trash holds one entry per path."
+  "Give TARGET a trash slot in SLOTS and return SLOTS."
   (if (assoc target slots)
       slots
     (cons (cons target (tired--trash-name target)) slots)))
 
 (defun tired--push-undo (description undo redo)
-  "Record DESCRIPTION on the undo stack with UNDO and REDO as its two sides.
-When `tired-undo-push-functions' is non-nil, those functions take
-the action and Tired keeps no redo path.  Otherwise the action
-joins `tired--undo-actions', and `tired--redo-actions' empties,
-because a new action invalidates every undone one."
+  "Record DESCRIPTION on the undo stack with UNDO and REDO as its two sides."
   (setq tired--redo-actions nil)
   (if tired-undo-push-functions
       (run-hook-with-args 'tired-undo-push-functions description undo)
@@ -281,9 +236,7 @@ because a new action invalidates every undone one."
   description)
 
 (defun tired--action-line (verb description count)
-  "Return one line that names VERB of DESCRIPTION and COUNT.
-VERB holds a past tense such as Undid, and COUNT holds the
-number of paths that moved, or nil when the verb reports none."
+  "Return one line that names VERB of DESCRIPTION and COUNT."
   (declare (pure t) (side-effect-free t))
   (format "%s %s%s"
           verb description
@@ -298,12 +251,7 @@ number of paths that moved, or nil when the verb reports none."
     (user-error "Commit or abort the name edit first")))
 
 (defun tired-undo ()
-  "Undo the last file operation of this session.
-Print one line that names the action and the number of paths that
-moved back.  `tired-redo' reverses that undo.  When
-`tired-undo-push-functions' is non-nil, the hook owns the action,
-so the command signals a user error then.  The command also signals
-a user error while a name edit holds the buffer text."
+  "Undo the last file operation of this session."
   (interactive)
   (tired--refuse-name-edit)
   (let ((action (pop tired--undo-actions)))
@@ -314,13 +262,7 @@ a user error while a name edit holds the buffer text."
                                        (funcall (nth 1 action))))))
 
 (defun tired-redo ()
-  "Redo the last file operation that `tired-undo' reversed.
-Print one line that names the action and the number of paths that
-moved forward.  A new file command empties the redo stack, so the
-command signals a user error when no undone action waits.  The
-command changes paths, so it signals the same error while
-`tired-undo-push-functions' owns the actions: the hook keeps no
-redo function."
+  "Redo the last file operation that `tired-undo' reversed."
   (interactive)
   (tired--refuse-name-edit)
   (when tired-undo-push-functions
@@ -333,10 +275,7 @@ redo function."
                                        (funcall (nth 2 action))))))
 
 (defun tired--report-operation (verb place done failures)
-  "Print one line that reports VERB at PLACE with DONE successes and FAILURES.
-PLACE holds the destination name, or nil when the verb needs none.
-FAILURES holds `(PATH . MESSAGE)' conses, and the line names the
-first failed path."
+  "Print one line that reports VERB at PLACE with DONE successes and FAILURES."
   (message "%s %d %s%s%s"
            verb done (if (= done 1) "entry" "entries")
            (if place (format " to %s" place) "")
@@ -347,11 +286,7 @@ first failed path."
                      (abbreviate-file-name (car (car failures)))))))
 
 (defun tired--refresh-buffers (&optional skip paths)
-  "Refresh every live Tired buffer, except SKIP.
-PATHS nil refreshes every buffer.  Otherwise refresh only a buffer
-that reads one of PATHS, its parent directory or a directory below
-it, so an unrelated listing costs nothing.  SKIP names the buffer
-that the caller refreshed itself, as `tired--apply-to-targets' does."
+  "Refresh live Tired buffers, skipping SKIP and limiting to PATHS."
   (dolist (buffer (buffer-list))
     (unless (eq buffer skip)
       (with-current-buffer buffer
@@ -362,24 +297,14 @@ that the caller refreshed itself, as `tired--apply-to-targets' does."
           (ignore-errors (tired-refresh)))))))
 
 (defun tired--rename-file-buffer (path target)
-  "Point the buffer that visits PATH at TARGET.
-Do nothing while no buffer visits PATH.  Pass ALONG-WITH-FILE, so
-`set-visited-file-name' keeps the modification time that the buffer
-read, as `dired-rename-file' does.  Skip the query, because the old
-path already left the disk and a prompt would leave the buffer
-pointing at it."
+  "Point the buffer that visits PATH at TARGET."
   (let ((buffer (get-file-buffer path)))
     (when buffer
       (with-current-buffer buffer
         (set-visited-file-name target t t)))))
 
 (defun tired--rename-subtree-buffers (path target)
-  "Rewrite the directory PATH to TARGET in every buffer below PATH.
-Keep the modified flag of each buffer, as `dired-rename-subdir'
-does, and skip a buffer that visits the renamed directory itself,
-because a directory name is no visited file, and an indirect
-buffer, because `set-visited-file-name' refuses one.  Also point
-Tired buffers listing PATH or a directory below at TARGET."
+  "Rewrite the directory PATH to TARGET in every buffer below PATH."
   (let ((from (file-name-as-directory (expand-file-name path)))
         (to (file-name-as-directory (expand-file-name target))))
     (dolist (buffer (buffer-list))
@@ -397,27 +322,14 @@ Tired buffers listing PATH or a directory below at TARGET."
     (tired--rename-tired-buffers path target)))
 
 (defun tired--rename-visiting-buffers (path target)
-  "Rename every buffer associated with PATH to TARGET.
-PATH names a file or a directory.  Run the function after the move
-of the disk, so TARGET exists and decides the branch.  A buffer
-that visits a path below a renamed directory takes the new prefix
-through `tired--rename-subtree-buffers', and every other buffer
-takes the new name through `tired--rename-file-buffer'.  A Tired
-buffer that lists a renamed directory or a directory below it takes
-the new directory prefix, and its buffer name changes when the new
-name is free, as `dired-rename-subdir' does.  Do nothing when
-`tired-rename-visiting-buffer' is nil."
+  "Rename every buffer associated with PATH to TARGET."
   (when tired-rename-visiting-buffer
     (if (file-directory-p target)
         (tired--rename-subtree-buffers path target)
       (tired--rename-file-buffer path target))))
 
 (defun tired--surviving-row-above (row doomed)
-  "Return the nearest row above ROW that the command keeps.
-DOOMED holds the target paths of the command, so a row whose path
-lies under one of them leaves the listing too.  A row also leaves
-the listing when its path is gone from the disk, because the
-refresh then drops it.  Return nil when no row above ROW stays."
+  "Return the nearest row above ROW that avoids DOOMED's paths."
   (let ((from (and row (tired--row-position row))))
     (when from
       (save-excursion
@@ -435,9 +347,7 @@ refresh then drops it.  Return nil when no row above ROW stays."
           result)))))
 
 (defun tired--goto-row-below (row)
-  "Move point to the row below ROW, clamped to the last row.
-With no ROW, move point to the first line.  A ROW that the listing
-no longer shows leaves point where the refresh put it."
+  "Move point to the row below ROW, clamped to the last row."
   (let ((position (and row (tired--row-position row))))
     (cond
      (position
@@ -450,33 +360,9 @@ no longer shows leaves point where the refresh put it."
 
 (defun tired--apply-to-targets (verb place function &optional paths keep-selection
                                      refresh-paths refresh-function)
-  "Act on VERB's targets at PLACE and clear the selection.
-Call FUNCTION with each target path.  PATHS names the paths to act on,
-and a nil value reads the targets of the
-command.  KEEP-SELECTION non-nil leaves the transient selection as it
-stands, because a deletion timer owns its rows and the user never
-selected them.  REFRESH-PATHS names the changed paths that another
-Tired buffer may show, and a nil value uses the paths that
-succeeded.  REFRESH-FUNCTION refreshes the current buffer with the
-successful paths instead of `tired-refresh', so a delete updates the
-cached tables without a directory read.  A failure falls back to
-`tired-refresh', because a half-moved path may differ from the
-tables.  The command prints one line that names the count, the
-destination and the first failed path.
-Deepest paths run first, so a selection that holds a directory and
-its children reaches the children first.  A failure does not stop
-the remaining targets.
-A command that removed the row at point moves point to the row
-below the nearest row that stays above it, so a removed block
-above point does not push point down.  A row that leaves the
-listing under point keeps its line through the refresh, so a
-collapsed chain row that still shows a path under a removed leaf
-keeps focus.  A shorter listing clamps point to its last row,
-never to the first line.  Refresh the listing and the other Tired
-buffers that the changed paths touch, because the destination may
-belong to another window.  A name edit holds the buffer text, so the
-command signals a user error there, because its redraw would draw
-nothing."
+  "Act on VERB's targets at PLACE with FUNCTION.
+PATHS defaults to the targets; KEEP-SELECTION keeps the selection;
+REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
   (tired--refuse-name-edit)
   (let ((paths (or paths (mapcar #'tired-entry-path (tired--targets)))))
     (unless paths
@@ -523,18 +409,14 @@ nothing."
       (tired--report-operation verb place done (nreverse failures)))))
 
 (defun tired--move-pairs (pairs)
-  "Move each (TARGET . SOURCE) pair of PAIRS from its source to its target.
-Return the number of paths that moved.  `tired--move-path' leaves a
-pair alone whose source left the disk or whose target came back, so a
-stale journal loses no path."
+  "Move each (TARGET . SOURCE) pair of PAIRS from its source to its target."
   (let ((moved 0))
     (dolist (pair pairs moved)
       (when (tired--move-path (cdr pair) (car pair))
         (setq moved (1+ moved))))))
 
 (defun tired--undo-restore (pairs)
-  "Put every PAIRS entry back and return the number restored.
-Each pair holds the trashed path and the original path."
+  "Put every PAIRS entry back and return the number restored."
   (let ((restored 0))
     (dolist (pair pairs)
       (when (ignore-errors (tired--restore-path (car pair) (cdr pair)))
@@ -542,11 +424,7 @@ Each pair holds the trashed path and the original path."
     restored))
 
 (defun tired--undo-copy (created slots trashed)
-  "Record each CREATED path in SLOTS and move it into the trash.
-Then put TRASHED paths back.
-Return (COUNT . SLOTS), where COUNT is the number of paths that
-moved and SLOTS holds the trash name of every CREATED path, so a
-later `tired--redo-copy' finds the copy again."
+  "Record CREATED paths in SLOTS, move them to the trash, and restore TRASHED."
   (let ((restored 0))
     (dolist (path created)
       (setq slots (tired--parking-slot path slots))
@@ -557,18 +435,14 @@ later `tired--redo-copy' finds the copy again."
     (cons restored slots)))
 
 (defun tired--redo-copy (slots trashed)
-  "Restore SLOTS copies, then move TRASHED paths into the trash again.
-SLOTS holds (PATH . TRASH-NAME) conses.
-Return the number of paths that moved."
+  "Restore SLOTS copies, then move TRASHED paths into the trash again."
   (let ((restored (+ (tired--move-pairs trashed)
                      (tired--move-pairs slots))))
     (tired--refresh-buffers)
     restored))
 
 (defun tired--undo-move (moved trashed)
-  "Move every MOVED pair back, put TRASHED paths back and return the count.
-Point the buffers associated with each path that moved at its old
-name."
+  "Move every MOVED pair back, put TRASHED paths back and return the count."
   (let ((restored 0))
     (dolist (pair moved)
       (when (ignore-errors (tired--restore-path (car pair) (cdr pair)))
@@ -580,13 +454,7 @@ name."
     restored))
 
 (defun tired--redo-move (moved trashed)
-  "Move every MOVED pair forward and park TRASHED again.
-Each pair holds the destination and the source of one move, so the
-trashed pairs run first and free the destination of the entries.
-MOVED runs child first, because a restored parent holds a restored
-child until the child moves out.  Point the buffers associated with
-each path that moved at its new name.  Return the number of paths
-that moved."
+  "Move every MOVED pair forward and park TRASHED again."
   (let ((restored (tired--move-pairs trashed)))
     (dolist (pair (reverse moved))
       (when (tired--move-path (cdr pair) (car pair))
@@ -603,55 +471,38 @@ that moved."
     restored))
 
 (defun tired--redo-delete (trashed)
-  "Move the original path of every TRASHED pair into the trash again.
-TRASHED runs child first, because a restored parent holds a restored
-child until the child moves out.  Return the number of paths that
-moved."
+  "Move the original path of every TRASHED pair into the trash again."
   (let ((trashed-count (tired--move-pairs (reverse trashed))))
     (tired--refresh-buffers)
     trashed-count))
 
 (defun tired--replace-with-trash (path)
-  "Move PATH into the session trash and return the new name.
-Return nil when PATH is absent."
+  "Move PATH into the session trash and return the new name."
   (when (tired--path-exists-p path)
     (tired--trash-move path)))
 
 (defun tired--restore-destination (previous target)
-  "Restore PREVIOUS to TARGET, or signal when the move fails.
-PREVIOUS names a path in the trash and TARGET the replaced path."
+  "Restore PREVIOUS to TARGET, or signal when the move fails."
   (unless (tired--restore-path previous target)
     (signal 'file-error
             (list "Cannot restore" target "from" previous))))
 
 (defun tired--name-target (path name)
-  "Return the path that PATH becomes when its base name is NAME.
-The result joins PATH's directory and NAME as plain text, so no
-name reaches `expand-file-name'.  A name such as \"~\" then stays a
-file name in that directory, and never names the home directory."
+  "Return the path that PATH becomes when its base name is NAME."
   (declare (pure t) (side-effect-free t))
   (concat (file-name-as-directory
            (file-name-directory (directory-file-name path)))
           name))
 
 (defun tired--same-name-entry-p (path target)
-  "Return non-nil when PATH and TARGET name the same file.
-Their names may differ only in case.  A case-insensitive file system
-resolves such a TARGET to PATH itself, so the rename needs no trash
-step.  A case-sensitive file system keeps two files, and the caller
-trashes TARGET first."
+  "Return non-nil when PATH and TARGET name the same file."
   (declare (side-effect-free t))
   (let ((path (directory-file-name path)))
     (and (string-equal-ignore-case path target)
          (file-equal-p path target))))
 
 (defun tired--other-tired-directory ()
-  "Return the directory of a Tired buffer in another window.
-Scan the windows of this frame from the one after the selected
-window, as `dired-dwim-target-next' does.  Return nil when no
-other window shows a Tired buffer, or when that buffer shows the
-directory of this buffer, because a copy or a move into the same
-directory would change nothing."
+  "Return the directory of a Tired buffer in another window."
   (declare (side-effect-free t))
   (let ((here tired--directory))
     (catch 'found
@@ -664,13 +515,7 @@ directory would change nothing."
               (throw 'found tired--directory))))))))
 
 (defun tired--destination-key (target)
-  "Return a key that two names of one destination share.
-TARGET is an expanded path.  A path that exists keys on its device
-and inode number, so a hard link and a symbolic link that reach one
-entry share a key.  An absent path keys on its spelling alone,
-because no file settles a case-only difference before the command
-creates it.  `file-truename' resolves a symbolic link first, so the
-key names the entry that the link reaches."
+  "Return a key that two names of destination TARGET share."
   (declare (side-effect-free t))
   (let* ((true (ignore-errors (file-truename target)))
          (attributes (and true
@@ -684,12 +529,7 @@ key names the entry that the link reaches."
       (concat "path:" (directory-file-name target)))))
 
 (defun tired--destination-plan (paths directory &optional full-path)
-  "Return a hash table that maps PATHS to destinations in DIRECTORY.
-FULL-PATH names the destination of a lone source, and every other
-destination holds the base name of its source.  Signal
-a user error when two sources reach one destination, before the
-command trashes or creates anything, because one undo journal cannot
-restore two sources that share a destination."
+  "Return a table of PATHS to DIRECTORY destinations, with FULL-PATH for one."
   (declare (side-effect-free t))
   (let ((plan (make-hash-table :test #'equal))
         (seen (make-hash-table :test #'equal)))
@@ -717,14 +557,7 @@ restore two sources that share a destination."
     (nreverse targets)))
 
 (defun tired-copy (directory)
-  "Copy the targets into DIRECTORY.
-Interactively, when `tired-dwim-target' holds and another window of
-the frame shows a Tired buffer for another directory, the command
-copies the targets into that directory at once and asks no
-question.  An existing destination goes to `tired-trash-directory'
-first, so `tired-undo' puts it back.  Two targets that reach one
-destination signal a user error before the command changes the disk.
-The copy never calls a shell."
+  "Copy the targets into DIRECTORY."
   (interactive
    (let ((targets (tired--selection-targets))
          (dwim (and tired-dwim-target (tired--other-tired-directory))))
@@ -784,16 +617,7 @@ The copy never calls a shell."
        (lambda () (tired--redo-copy slots trashed))))))
 
 (defun tired-move (destination)
-  "Move the targets to DESTINATION.
-With one target, DESTINATION is the new full path, unless it names
-an existing directory.  With several targets, DESTINATION is a
-directory.  Interactively, when `tired-dwim-target' holds and
-another window of the frame shows a Tired buffer for another
-directory, the command moves the targets into that directory at
-once and asks no question.  An existing destination goes to
-`tired-trash-directory' first, so `tired-undo' puts it back.  Two
-targets that reach one destination signal a user error before the
-command changes the disk.  The move never calls a shell."
+  "Move the targets to DESTINATION."
   (interactive
    (let ((targets (tired--selection-targets))
          (dwim (and tired-dwim-target (tired--other-tired-directory))))
@@ -854,19 +678,7 @@ command changes the disk.  The move never calls a shell."
        (lambda () (tired--redo-move moved trashed))))))
 
 (defun tired-rename (name)
-  "Rename the entry at point to NAME.
-NAME holds the new base name and no directory part.  Interactively,
-the minibuffer shows the current name first.  An existing
-destination goes to `tired-trash-directory' first, so `tired-undo'
-puts it back.  A destination that names a directory signals a user
-error, so no subtree leaves the listing by accident.  The command
-reads the row at point alone and ignores the selection and the
-region.  A later `tired-undo' returns the old name.  Point follows
-the renamed row.  A buffer that visits the path takes the new name
-too when `tired-rename-visiting-buffer' holds.  A row whose path
-left the disk signals a user error and keeps the listing.  The
-command never calls a shell, and it signals a user error while a
-name edit holds the buffer text."
+  "Rename the entry at point to NAME."
   (interactive
    (if tired--name-edit
        (user-error "Commit or abort the name edit first")
@@ -942,38 +754,21 @@ name edit holds the buffer text."
     (dolist (key '("TAB" "RET" "C-j" "C-o"))
       (define-key map (kbd key) #'undefined))
     map)
-  "Key map for `tired-name-edit-mode'.
-Every printable character inserts itself, because the listing key
-map binds most letters to a command.  The remap of
-`self-insert-command' replaces the one of `special-mode-map'.")
+  "Key map for `tired-name-edit-mode'.")
 
 (defun tired--name-self-insert (&optional arg)
-  "Insert ARG copies of the typed character at point.
-`special-mode-map' remaps `self-insert-command' to `undefined', and
-the listing inherits that remap, so the name edit mode needs a
-command of its own for a typed character."
+  "Insert ARG copies of the typed character at point."
   (interactive "*p")
   (self-insert-command (or arg 1)))
 
 (defvar-local tired--name-edit-regions nil
-  "Alist of entry, start marker and end marker for the name edit.
-The start marker stays before text inserted at the name start, and
-the end marker follows text appended to the name, so both markers
-track the user's changes.  `tired-commit-edits' reads the text
-between the markers.")
+  "Alist of entry, start marker and end marker for the name edit.")
 
 (defvar-local tired--name-edit-sticky nil
-  "List of (START . END) regions that the name edit made sticky.
-`tired--mark-name-edits' records every region whose
-`rear-nonsticky' or `front-sticky' property it changes, and
-`tired--stop-name-edit' reads the list, so a sticky property that
-another feature set elsewhere in the buffer stays.")
+  "List of (START . END) regions that the name edit made sticky.")
 
 (defun tired--rename-region ()
-  "Return the buffer region that a name edit changes on this line.
-A collapsed chain row shows a relative name, so the region covers
-the leaf component alone and the directory part stays out.  Return
-nil when the line holds no entry row."
+  "Return the buffer region that a name edit changes on this line."
   (let ((row (tired--row-at-point))
         (region (tired--name-region)))
     (when (and region (tired-entry-p row) (< (car region) (cdr region)))
@@ -985,15 +780,7 @@ nil when the line holds no entry row."
             (cdr region)))))
 
 (defun tired--mark-name-edits (regions)
-  "Make each region in REGIONS the only writable text of the buffer.
-REGIONS holds (START . END) conses, one per editable name leaf.
-The rest of the listing takes a `read-only' text property, so a
-change reaches no other column.  The character before a name is
-`rear-nonsticky' for that property, because a user who deletes a
-whole name retypes it at the same place.  The first character of a
-read-only line start is `front-sticky' instead, so an insertion
-never lands in the indentation or in front of a section label.
-Every changed sticky property joins `tired--name-edit-sticky'."
+  "Make each region in REGIONS the only writable text of the buffer."
   (let ((inhibit-read-only t))
     (add-text-properties (point-min) (point-max) '(read-only t))
     (dolist (region regions)
@@ -1013,9 +800,7 @@ Every changed sticky property joins `tired--name-edit-sticky'."
         (forward-line 1)))))
 
 (defun tired--start-name-edit ()
-  "Record every name cell and make the listing accept name changes.
-The markers around a name follow the user's edits, so a name that
-the user deleted accepts a new one at the same place."
+  "Record every name cell and make the listing accept name changes."
   (setq buffer-read-only nil)
   (setq tired--name-edit-regions nil)
   (setq tired--name-edit-sticky nil)
@@ -1040,11 +825,7 @@ the user deleted accepts a new one at the same place."
     (tired--mark-name-edits (nreverse regions))))
 
 (defun tired--stop-name-edit ()
-  "Drop the name markers and make the listing read only again.
-The edit owns the `read-only' property of the whole buffer, so that
-property goes everywhere.  The sticky properties belong to the
-name edit alone, so only the regions in `tired--name-edit-sticky'
-lose them, and a sticky property that another feature set stays."
+  "Drop the name markers and make the listing read only again."
   (let ((inhibit-read-only t))
     (remove-text-properties (point-min) (point-max) '(read-only nil))
     (dolist (region tired--name-edit-sticky)
@@ -1058,14 +839,7 @@ lose them, and a sticky property that another feature set stays."
   (setq buffer-read-only t))
 
 (define-minor-mode tired-name-edit-mode
-  "Minor mode that makes the name cells of a listing editable.
-`tired-edit-names' turns the mode on.  Only the name of an entry
-row accepts a change.  `tired-commit-edits' renames the rows that
-hold a new name, and `tired-abort-edits' drops every change.  The
-mode reads the printed rows, so a redraw waits until the mode goes
-off.
-
-\\{tired-name-edit-mode-map}"
+  "Minor mode that makes the name cells of a listing editable."
   :lighter " Edit"
   :keymap tired-name-edit-mode-map
   :group 'tired
@@ -1079,20 +853,7 @@ off.
    (t (tired--start-name-edit))))
 
 (defun tired-edit-names ()
-  "Edit the names of the listed entries in place.
-Only the name of each row accepts a change.  `tired-commit-edits'
-renames the rows that hold a new name, and `tired-abort-edits'
-drops every change.  A commit refuses a blank name, a name that
-carries a directory part, a name that repeats another name, a name
-that belongs to a row which the same commit renames, a destination
-that names a directory, and a row whose path left the disk.  An
-existing destination goes to `tired-trash-directory' first, and one
-undo action holds the whole commit, so `tired-undo' returns every
-old name.  A rename that fails keeps its row editable and turns
-the other rows read only, so a second commit retries it.
-
-The command reads no selection.  A collapsed chain row shows a
-relative name, and its editable part is the leaf alone."
+  "Edit the names of the listed entries in place."
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -1119,9 +880,7 @@ relative name, and its editable part is the leaf alone."
   (message "Names unchanged"))
 
 (defun tired--name-edit-changes ()
-  "Return (ENTRY . NAME) conses for every row whose name changed.
-A row whose name the user deleted counts as changed to an empty
-name, so the commit refuses it."
+  "Return (ENTRY . NAME) conses for every row whose name changed."
   (declare (side-effect-free t))
   (let (changes)
     (dolist (record tired--name-edit-regions)
@@ -1136,10 +895,7 @@ name, so the commit refuses it."
     (nreverse changes)))
 
 (defun tired--rename-source-above (path sources)
-  "Return the change for PATH among SOURCES, or nil.
-PATH is the expanded source of one change, and SOURCES maps an
-expanded source path to its change.  Walk the parents of PATH, so a
-deep descendant reaches the directory that the same commit renames."
+  "Return the change for PATH among SOURCES, or nil."
   (declare (pure t) (side-effect-free t))
   (let ((parent (file-name-directory (directory-file-name path)))
         found)
@@ -1150,15 +906,7 @@ deep descendant reaches the directory that the same commit renames."
     found))
 
 (defun tired--check-name-edits (changes)
-  "Signal a user error when CHANGES cannot reach the disk.
-A change is an (ENTRY . NAME) cons.  Refuse a blank name, a name
-that holds a directory part or a control character, a name that
-the commit already took, a name that belongs to a row which the
-same commit renames, a destination that names a directory, a row
-whose path left the disk, and a row that sits inside another
-renamed row.  The last rule holds because the commit renames a
-parent before the children that it holds, and every child then
-reaches a source path that the parent rename left behind."
+  "Signal a user error when CHANGES cannot reach the disk."
   (let ((sources (make-hash-table :test #'equal))
         (targets (make-hash-table :test #'equal)))
     (dolist (change changes)
@@ -1194,21 +942,7 @@ reaches a source path that the parent rename left behind."
         (puthash target change targets)))))
 
 (defun tired-commit-edits ()
-  "Rename every entry whose name changed.
-The commit leaves the name edit mode, unless a rename fails.
-The commit refuses a blank name, a name that carries a directory
-part, a name that repeats another name, a name that belongs to a
-row that the same commit renames, a destination that names a
-directory, a row whose path left the disk, and a row that sits
-inside another renamed row.  Such a refusal
-keeps the edits, so the user fixes the name or runs
-`tired-abort-edits'.  An existing destination goes to
-`tired-trash-directory' first.  A failure does not stop the
-remaining names: the rows that took their new name become read
-only, and the rows that failed stay editable, so a second commit
-retries them or an abort drops them.  The commit reports the paths
-that failed.  One undo action holds the whole commit, so
-`tired-undo' returns every old name."
+  "Rename every entry whose name changed."
   (interactive)
   (unless tired--name-edit
     (user-error "Names are not editable"))
@@ -1292,11 +1026,7 @@ that failed.  One undo action holds the whole commit, so
      (lambda () (tired--redo-delete trashed)))))
 
 (defun tired--forget-deleted-path (path)
-  "Drop PATH from the listing tables after a successful removal.
-Remove its entry from the parent table, drop an inserted subtree,
-and clear the expansion, section and fold state of PATH and of any
-path below it.  The caller bumps `tired--collapse-generation', so a
-collapsed chain that reached PATH checks its stamps again."
+  "Drop PATH from the listing tables after a successful removal."
   (let* ((key (tired--path-key path))
          (parent (tired--path-key (file-name-directory key)))
          (name (file-name-nondirectory key))
@@ -1315,10 +1045,7 @@ collapsed chain that reached PATH checks its stamps again."
     (tired--forget-open-state key)))
 
 (defun tired--refresh-after-delete (paths)
-  "Refresh the current listing after PATHS left the disk.
-Remove the entries from the cached tables and redraw, so the
-refresh reads no directory.  The caller refreshes the other buffers
-that the paths touch."
+  "Refresh the current listing after PATHS left the disk."
   (when paths
     (dolist (path paths)
       (tired--forget-deleted-path path))
@@ -1326,11 +1053,7 @@ that the paths touch."
     (tired--refresh-redraw)))
 
 (defun tired--delete-targets (&optional paths keep-selection)
-  "Move PATHS into the trash and push one undo action.
-A nil PATHS reads the targets of the command.  KEEP-SELECTION non-nil
-leaves the transient selection as it stands, because the countdown
-owns its rows and the user never selected them.  One undo action
-restores every removed path, and one line reports the removal."
+  "Trash PATHS with one undo action; KEEP-SELECTION keeps the selection."
   (let ((trashed nil))
     (tired--apply-to-targets
      "Deleted" "trash"
@@ -1344,38 +1067,16 @@ restores every removed path, and one line reports the removal."
     (tired--record-delete trashed)))
 
 (defun tired-delete-flagged (paths)
-  "Delete PATHS, the rows that a delayed `tired-delete' flagged.
-Keep the transient selection, because a flagged row never joined it,
-and let the usual refresh drop the rows that left the disk.  One undo
-action covers the removal and one line reports it."
+  "Delete PATHS, the rows that a delayed `tired-delete' flagged."
   (tired--delete-targets (copy-sequence paths) t))
 
 (defun tired-delete-now ()
-  "Delete the targets at once, whatever `tired-delete-delay' holds.
-The command reads the targets the way `tired-delete' does, moves them
-into the trash and prints one line.  It leaves a deletion flag set
-alone, because the countdown still owns those rows, and it asks no
-question.  A later `tired-undo' moves the paths back."
+  "Delete the targets at once, whatever `tired-delete-delay' holds."
   (interactive)
   (tired--delete-targets))
 
 (defun tired-delete ()
-  "Delete the targets, or flag them for a delayed deletion.
-With `tired-delete-delay' set to a positive number, the command moves
-the targets into the deletion flag set, paints their rows with
-`dired-flagged' and starts a countdown of that many seconds,
-so a misplaced command costs no bytes.  A selection change starts the
-countdown again, `tired-select-none' drops every flag, and
-`tired-select-toggle' on a flagged row drops that flag alone.  When
-the countdown ends, the command removes exactly the flagged paths,
-and the rest of the selection stays.  A nil or zero delay deletes at
-once, as before.  The command asks no question and never calls a
-shell.  A later `tired-undo' moves the paths back.
-
-After the flag, point moves down to the next row that waits for no
-deletion, so a run of flagged rows takes one key per row and point
-never rests on a row that the countdown removes.  A delete at once
-leaves the move to `tired--apply-to-targets'."
+  "Delete the targets, or flag them for a delayed deletion."
   (interactive)
   (tired--refuse-name-edit)
   (if (and (numberp tired-delete-delay) (> tired-delete-delay 0))
@@ -1385,11 +1086,7 @@ leaves the move to `tired--apply-to-targets'."
     (tired--delete-targets)))
 
 (defun tired-mkdir (directory)
-  "Create DIRECTORY and its parents.
-The proposed path starts in the shown directory, whatever row holds
-point, so a deep row never buries it in that subtree.  The command
-asks no confirmation.  A later `tired-undo' removes the new directory
-and the parents that it created."
+  "Create DIRECTORY and its parents."
   (interactive
    (progn
      (tired--refuse-name-edit)
@@ -1434,12 +1131,7 @@ and the parents that it created."
     (message "Created %s" (abbreviate-file-name path))))
 
 (defun tired-touch (file)
-  "Create FILE, or update its modification time when it exists.
-The proposed path starts in the shown directory, whatever row holds
-point.  The command asks no confirmation.  An existing file keeps
-every byte, and a symbolic link takes the time of its target, as
-`touch' does.  A later `tired-undo' removes a created file, or puts
-the earlier modification time back."
+  "Create FILE, or update its modification time when it exists."
   (interactive
    (progn
      (tired--refuse-name-edit)
@@ -1499,11 +1191,7 @@ the earlier modification time back."
   "History list for `tired-do-shell-command'.")
 
 (defcustom tired-confirm-shell-command t
-  "When non-nil, `tired-do-shell-command' asks about a mark that stays.
-A `*' or `?' that whitespace does not isolate reaches the shell
-untouched, and the user sometimes means a substitution.  The
-command asks one yes-or-no question in that case.  Set this option
-to nil to skip the question."
+  "When non-nil, `tired-do-shell-command' asks about a mark that stays."
   :type 'boolean
   :group 'tired)
 
@@ -1511,21 +1199,13 @@ to nil to skip the question."
 ;; bare `[*?]' class: a glob pattern such as `*.txt' must reach the
 ;; shell unchanged.
 (defun tired--shell-regexp ()
-  "Return the regexp that matches one substitution mark.
-Group 1 holds the leading whitespace or the start of the string,
-group 2 holds the mark and group 3 holds the trailing whitespace
-or the end of the string.  A `?' inside backquote signs matches
-with group 2 alone, so a shell can read it untouched."
+  "Return the regexp that matches one substitution mark."
   (declare (pure t) (side-effect-free t))
   (concat "\\(?1:\\`\\|[ \t]\\)\\(?2:[*?]\\)\\(?3:[ \t]\\|\\'\\)"
           "\\|\\(?1:\\)\\(?2:`\\?`\\)\\(?3:\\)"))
 
 (defun tired--shell-inside-quotes-p (string position)
-  "Return non-nil when STRING at POSITION lies inside shell quotes.
-Single and double quotes count, and a command substitution inside
-quotes tracks its own quote state until its closing parenthesis.  A
-backslash escapes the next character outside single quotes,
-including a quote that would otherwise open or close a quote."
+  "Return non-nil when STRING at POSITION lies inside shell quotes."
   (declare (pure t) (side-effect-free t))
   (let ((index 0)
         (quote nil)
@@ -1566,15 +1246,7 @@ including a quote that would otherwise open or close a quote."
     (and quote t)))
 
 (defun tired--shell-marks (string)
-  "Return the substitution marks of STRING as a list of strings.
-A mark is `*', `?' or a `?' that backquote signs wrap, where
-whitespace isolates it, at the start or the end of STRING.  A mark
-inside single or double quotes stays for the shell.  The scan
-resumes at the end of the mark, so the trailing whitespace of one
-match serves as the leading whitespace of the next, and one space
-between two marks hides neither.  A resume at the end of the whole
-match would consume that space once and leave the second mark in
-place."
+  "Return the substitution marks of STRING as a list of strings."
   (let ((regexp (tired--shell-regexp))
         (start 0)
         (marks nil))
@@ -1596,20 +1268,13 @@ place."
     count))
 
 (defun tired--shell-mark-match-p (string mark)
-  "Return non-nil when STRING holds MARK where whitespace isolates it.
-Isolated means whitespace on both sides, or the start or the end of
-STRING.  A `?' wrapped in backquote signs counts too.  MARK of nil
-matches either mark."
+  "Return non-nil when STRING holds MARK where whitespace isolates it."
   (seq-some (lambda (text)
               (or (null mark) (string-search mark text)))
             (tired--shell-marks string)))
 
 (defun tired--shell-fill-marks (command text)
-  "Return COMMAND with every substitution mark replaced by TEXT.
-TEXT goes in as it stands, so a caller quotes a file name first.
-A mark inside single or double quotes stays for the shell.  The
-scan continues after each mark, so two marks that one space
-separates both fill, and a mark inside TEXT stays."
+  "Return COMMAND with every substitution mark replaced by TEXT."
   (let ((regexp (tired--shell-regexp))
         (search 0)
         (start 0)
@@ -1626,10 +1291,7 @@ separates both fill, and a mark inside TEXT stays."
     (apply #'concat (nreverse parts))))
 
 (defun tired--shell-keeps-mark-p (command mark)
-  "Return non-nil when COMMAND passes MARK to the shell.
-A mark that whitespace isolates becomes a substitution, so it never
-reaches the shell.  Every other mark does, and so does a bare `?'
-outside backquote signs."
+  "Return non-nil when COMMAND passes MARK to the shell."
   (let ((isolated 0))
     (dolist (text (tired--shell-marks command))
       (when (string-search mark text)
@@ -1637,21 +1299,13 @@ outside backquote signs."
     (< isolated (tired--shell-mark-count command mark))))
 
 (defun tired--shell-file-name (path)
-  "Return PATH as a name to hand to a shell command.
-The name is relative to the shown directory, so an entry of an
-inserted subdirectory reads as `sub/file'.  A name that starts with
-a dash takes a leading `./', so the command does not read it as a
-switch."
+  "Return PATH as a name to hand to a shell command."
   (declare (side-effect-free t))
   (let ((name (file-relative-name path tired--directory)))
     (if (string-prefix-p "-" name) (concat "./" name) name)))
 
 (defun tired--shell-parts (command)
-  "Split COMMAND into its body and the flags of its last characters.
-Return a list of the body, a background flag and a sequential
-flag.  A trailing `&' asks for a background run.  A trailing `;'
-or `;&' also asks for a background run, and it makes the runs wait
-for each other."
+  "Split COMMAND into its body and the flags of its last characters."
   (let ((body command)
         (background nil)
         (sequential nil))
@@ -1664,9 +1318,7 @@ for each other."
     (list body (or background sequential) sequential)))
 
 (defun tired--shell-on-each (command files)
-  "Return one shell command body from COMMAND for every path in FILES.
-A `?' mark in COMMAND takes the file name.  A COMMAND without a
-mark takes the name at its end, after a space."
+  "Return one shell command body from COMMAND for every path in FILES."
   (let ((substitutes (tired--shell-mark-match-p command "?"))
         (names (mapcar (lambda (path)
                          (shell-quote-argument (tired--shell-file-name path)))
@@ -1678,9 +1330,7 @@ mark takes the name at its end, after a space."
             names)))
 
 (defun tired--shell-once (command files)
-  "Return one shell command body from COMMAND for the list in FILES.
-A substitution mark in COMMAND takes the shell-quoted list, and a
-COMMAND without a mark takes the list at its end."
+  "Return one shell command body from COMMAND for the list in FILES."
   (let ((names (mapconcat (lambda (path)
                             (shell-quote-argument (tired--shell-file-name path)))
                           files " ")))
@@ -1689,11 +1339,7 @@ COMMAND without a mark takes the list at its end."
       (concat command " " names))))
 
 (defun tired--shell-command-line (command files background sequential)
-  "Return the shell command line that runs COMMAND over FILES.
-A `*' mark puts the whole file list into one run.  A `?' mark runs
-COMMAND once per file, and so does a COMMAND without a mark.
-BACKGROUND makes the whole line run in the background.
-SEQUENTIAL makes the runs wait for each other."
+  "Return a command line for COMMAND over FILES, with BACKGROUND and SEQUENTIAL."
   (if (tired--shell-mark-match-p command "*")
       (concat (tired--shell-once command files)
               (if background " &" ""))
@@ -1712,29 +1358,7 @@ SEQUENTIAL makes the runs wait for each other."
     (format "%d entries" (length targets))))
 
 (defun tired-do-shell-command (command)
-  "Run shell COMMAND on the target entries.
-Tired reads the targets from the selection, then the region, then
-the row at point, and it lists them relative to the shown
-directory.
-
-A `*' that whitespace isolates in COMMAND stands for the whole file
-list in one run.  A `?' that whitespace isolates stands for one
-file, so Tired runs COMMAND once per file.  With neither mark,
-Tired adds one file name to COMMAND and runs it once per file.  A
-mark that whitespace does not isolate reaches the shell as it
-stands, and Tired asks one question first unless
-`tired-confirm-shell-command' is nil.  A `?' inside backquote signs
-counts as a substitution too.
-
-A trailing `&' runs the command in the background, with one job per
-file.  A trailing `;' or `;&' runs the files one after another, in
-one background job.  A background run leaves the listing alone,
-and a synchronous run refreshes it, because COMMAND can create or
-remove paths.
-
-The shell owns the result, so `tired-undo' cannot reverse this
-command.  The command clears the selection and the region, like
-every other command that acts on targets."
+  "Run shell COMMAND on the target entries."
   (interactive
    (progn
      (tired--refuse-name-edit)

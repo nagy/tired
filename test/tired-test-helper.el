@@ -52,12 +52,7 @@
           (cons directory treesit-extra-load-path))))
 
 (defmacro tired-test--with-fixture (&rest body)
-  "Run BODY inside a fresh directory that holds test entries.
-The variable `root' is bound to the temporary directory.  The
-fixture contains a subdirectory, regular files, a hidden file and
-a symlink, and removes every Tired buffer it opened.  It binds
-`tired-expand-all-if-fits' to nil, so a listing stays collapsed;
-a test of the expansion binds the option to t."
+  "Run BODY inside a fresh directory that holds test entries."
   (declare (indent 0) (debug t))
   `(let* ((root (file-name-as-directory (make-temp-file "tired-test-" t)))
           (default-directory root)
@@ -135,23 +130,15 @@ a test of the expansion binds the option to t."
   (tired-test--flush-sizes))
 
 (defun tired-test--queued-jobs (kind)
-  "Return the queued idle jobs of KIND.
-A listing queues a size walk of every shown directory beside the
-element counts, so a test that cares about one kind names it."
+  "Return the queued idle jobs of KIND."
   (seq-filter (lambda (job) (eq kind (tired--job-kind job)))
               tired--queue-jobs))
 
 (defvar tired-test--window-shown nil
-  "When non-nil, the size gate reads the listing as shown.
-Batch Emacs opens a window for `tired', so a test that needs a
-hidden listing stubs the gate through
-`tired-test--with-deferred-sizes'.")
+  "When non-nil, the size gate reads the listing as shown.")
 
 (defmacro tired-test--with-deferred-sizes (&rest body)
-  "Run BODY with the size walk gated as a hidden listing gates it.
-The walk then waits for a window, as it does in a buffer that no
-window shows.  Bind `tired-test--window-shown' to t for the part of
-BODY that acts as the display does."
+  "Run BODY with the size walk gated as a hidden listing gates it."
   (declare (indent 0) (debug t))
   `(let ((tired-test--window-shown nil)
          (tired--size-always nil)
@@ -161,9 +148,7 @@ BODY that acts as the display does."
        ,@body)))
 
 (defun tired-test--click (type position)
-  "Return a mouse click event of TYPE at buffer POSITION.
-The event names the selected window, so batch Emacs reads it like a
-click on the listing that the window shows."
+  "Return a mouse click event of TYPE at buffer POSITION."
   (list type (list (selected-window) position)))
 
 (defun tired-test--names ()
@@ -171,9 +156,7 @@ click on the listing that the window shows."
   (mapcar #'tired-entry-name (tired--visible-entries)))
 
 (defun tired-test--printed-name-face (name)
-  "Return the `face' that the printed row of NAME shows, or nil.
-Read the buffer, so the test sees the face that the printer wrote
-and not the face that the cell builder would write."
+  "Return the `face' that the printed row of NAME shows, or nil."
   (save-excursion
     (goto-char (point-min))
     (let (found)
@@ -186,12 +169,7 @@ and not the face that the cell builder would write."
       found)))
 
 (defun tired-test--printed-size (name)
-  "Return the printed size cell of the row that shows NAME, or nil.
-NAME names an entry of the current listing.  Read the buffer, so the
-test sees the cell that the printer wrote and not the cell that the
-current cache would build.  Each column takes its width plus one
-space, as `tabulated-list-print-col' pads it, so the widths of
-`tabulated-list-format' give the offset of the Size column."
+  "Return the printed size cell of the row that shows NAME, or nil."
   (let ((offset 0)
         (width nil)
         (columns (append tabulated-list-format nil)))
@@ -215,10 +193,7 @@ space, as `tabulated-list-print-col' pads it, so the widths of
             (string-trim (substring line offset (+ offset width)))))))))
 
 (defun tired-test--rendered-width (start end)
-  "Return the display width of the printed line from START to END.
-A `display' property of `(space :align-to COLUMN)' stretches its run
-to COLUMN, and a string value shows that string alone, so the plain
-character count of the line is no measure of the layout."
+  "Return the display width of the printed line from START to END."
   (let ((position start)
         (width 0))
     (while (< position end)
@@ -237,10 +212,7 @@ character count of the line is no measure of the layout."
     width))
 
 (defun tired-test--header-string ()
-  "Return the header line of the current listing as one string.
-The printer builds the header from several strings, and the column
-labels carry `tabulated-list-column-name', so scan for that
-property."
+  "Return the header line of the current listing as one string."
   (or (seq-find (lambda (string)
                   (and (stringp string)
                        (> (length string) 0)
@@ -260,9 +232,7 @@ property."
     (call-interactively (lookup-key map [header-line mouse-1]))))
 
 (defun tired-test--goto (name &optional occurrence)
-  "Move point to the line whose entry is NAME.
-OCCURRENCE picks one of several rows that show NAME, as two extra
-rows that name one directory do: 1 is the first row, the default."
+  "Move point to the line of NAME, picking OCCURRENCE when several match."
   (goto-char (point-min))
   (let ((left (or occurrence 1))
         (found nil))
@@ -277,9 +247,7 @@ rows that name one directory do: 1 is the first row, the default."
       (error "Entry not listed: %s" name))))
 
 (defun tired-test--row-occurrence (position)
-  "Return which printed row of its name POSITION stands on.
-Two extra rows that name one directory print one name on two rows, so
-the first of them answers 1 and the second answers 2."
+  "Return which printed row of its name POSITION stands on."
   (save-excursion
     (goto-char position)
     (let ((name (tired-entry-name (tired--row-at-point)))
@@ -301,9 +269,7 @@ the first of them answers 1 and the second answers 2."
     (point)))
 
 (defun tired-test--edit-name (name new)
-  "Replace the editable name NAME with NEW in the current listing.
-The listing must hold the name edit mode, so the change reaches the
-name cell alone."
+  "Replace the editable name NAME with NEW in the current listing."
   (tired-test--goto name)
   (let ((region (tired--rename-region)))
     (unless region
@@ -374,11 +340,7 @@ name cell alone."
   (directory-files tired-trash-directory nil "\\`[^.]"))
 
 (defmacro tired-test--with-delete-timers (&rest body)
-  "Run BODY with a stubbed deletion scheduler.
-The variable `scheduled' holds one (DELAY FUNCTION ARGS) list per
-`run-at-time' call, and `cancelled' holds every timer that
-`cancel-timer' received.  The stub returns one real timer that never
-fires inside a test, and the macro cancels it after BODY."
+  "Run BODY with a stubbed deletion scheduler."
   (declare (indent 0) (debug t))
   `(let ((timer (run-at-time 100 nil #'ignore))
          (scheduled nil)
@@ -417,9 +379,7 @@ fires inside a test, and the macro cancels it after BODY."
      (nreverse lines)))
 
 (defmacro tired-test--with-other-window (directory &rest body)
-  "Show DIRECTORY in another window and run BODY.
-The selected window keeps the current buffer.  The window is
-deleted afterwards."
+  "Show DIRECTORY in another window and run BODY."
   (declare (indent 1) (debug t))
   (let ((window (make-symbol "window"))
         (other (make-symbol "other")))
@@ -433,9 +393,7 @@ deleted afterwards."
          (delete-window ,other)))))
 
 (defun tired-test--shell-run (command)
-  "Run `tired-do-shell-command' with COMMAND and report what it did.
-Return a cons of the shell command lines, in call order, and the
-number of `tired-refresh' calls."
+  "Run `tired-do-shell-command' with COMMAND and report what it did."
   (let ((lines nil)
         (refreshes 0))
     (cl-letf (((symbol-function 'shell-command)
@@ -454,9 +412,7 @@ number of `tired-refresh' calls."
   (get-text-property 0 'face (tired--name-cell entry)))
 
 (defun tired-test--mark-row-range (first last)
-  "Activate a region that covers the rows FIRST through LAST.
-The region ends at the beginning of the line of LAST, and the row at
-point joins the range."
+  "Activate a region that covers the rows FIRST through LAST."
   (transient-mark-mode 1)
   (tired-test--goto first)
   (beginning-of-line)
@@ -477,9 +433,7 @@ point joins the range."
   header)
 
 (defun tired-test--tar-header (name size type &optional link prefix)
-  "Return one 512-byte tar header.
-NAME is the member name, SIZE the byte count, and TYPE the type flag.
-LINK fills the link field, and PREFIX fills the ustar prefix field."
+  "Return a 512-byte tar header for NAME, SIZE, TYPE, LINK and PREFIX."
   (let ((header (make-string 512 ?\0)))
     (tired-test--tar-put header 0 name)
     (tired-test--tar-put header 100 "0000644\0")
@@ -498,9 +452,7 @@ LINK fills the link field, and PREFIX fills the ustar prefix field."
     header))
 
 (defun tired-test--tar-member (name content &optional type link)
-  "Return the header and the data blocks of one tar member.
-NAME is the member name, CONTENT the text, TYPE the type flag and
-LINK the link target."
+  "Return a tar member for NAME and CONTENT, with TYPE and LINK."
   (let ((type (or type ?0))
         (content (or content ""))
         (padded (* 512 (/ (+ (length content) 511) 512))))
@@ -509,17 +461,14 @@ LINK the link target."
             (make-string (- padded (length content)) ?\0))))
 
 (defun tired-test--tar-bytes (&rest members)
-  "Return the bytes of a tar archive that holds MEMBERS.
-Each member is a list of NAME, CONTENT and the optional TYPE and LINK."
+  "Return the bytes of a tar archive that holds MEMBERS."
   (concat (mapconcat (lambda (member)
                        (apply #'tired-test--tar-member member))
                      members "")
           (make-string 1024 ?\0)))
 
 (defun tired-test--tar-write-to (archive &rest members)
-  "Write a tar archive at ARCHIVE from MEMBERS.
-A `.gz' or `.zst' suffix compresses the archive with the matching
-program, so a test needs that program."
+  "Write a tar archive at ARCHIVE from MEMBERS."
   (let ((plain (concat archive ".plain.tar")))
     (with-temp-buffer
       (set-buffer-multibyte nil)
@@ -539,14 +488,12 @@ program, so a test needs that program."
         (delete-file plain)))))
 
 (defmacro tired-test--tar-write (name &rest members)
-  "Write a tar archive called NAME inside `root' from MEMBERS.
-Each member is a list of NAME, CONTENT and the optional TYPE and LINK."
+  "Write a tar archive called NAME inside `root' from MEMBERS."
   (declare (indent 1) (debug t))
   `(tired-test--tar-write-to (expand-file-name ,name root) ,@members))
 
 (defun tired-test--pax-record (key value)
-  "Return one pax extended header record for KEY and VALUE.
-The record starts with its own decimal length."
+  "Return one pax extended header record for KEY and VALUE."
   (let* ((body (concat " " key "=" value "\n"))
          (length (+ (length body) 1)))
     (while (/= length (+ (length body) (length (number-to-string length))))
@@ -564,10 +511,7 @@ The record starts with its own decimal length."
     (nreverse bytes)))
 
 (defun tired-test--pmtiles-content (metadata &optional compression offset)
-  "Return a PMTiles archive whose metadata is METADATA.
-METADATA is a unibyte string.  COMPRESSION is the internal
-compression code, none by default.  OFFSET is the byte offset of the
-metadata section, 127 by default."
+  "Return a PMTiles archive with METADATA, COMPRESSION and OFFSET."
   (let* ((compression (or compression 1))
          (offset (or offset 127))
          (header (make-vector 127 0))
@@ -586,9 +530,7 @@ metadata section, 127 by default."
                    (string-to-list metadata)))))
 
 (defmacro tired-test--pmtiles-write (name metadata &optional compression offset)
-  "Write a PMTiles archive NAME inside `root' with JSON METADATA.
-COMPRESSION is the internal compression code, none by default.
-OFFSET is the byte offset of the metadata section, 127 by default."
+  "Write PMTiles NAME with METADATA, COMPRESSION and OFFSET under `root'."
   (declare (indent 2) (debug t))
   `(tired-test--write-bytes ,name
      (tired-test--pmtiles-content
@@ -612,17 +554,14 @@ OFFSET is the byte offset of the metadata section, 127 by default."
                         (1- (ash (- value) 1)))))
 
 (defun tired-test--thrift-header (previous field type)
-  "Return, after PREVIOUS, the field header of FIELD with TYPE.
-A field id more than 15 above the one before it takes the long form."
+  "Return, after PREVIOUS, the field header of FIELD with TYPE."
   (let ((delta (- field previous)))
     (if (and (> delta 0) (< delta 16))
         (list (logior (ash delta 4) type))
       (append (list type) (tired-test--zigzag field)))))
 
 (defun tired-test--thrift-int (previous field value &optional type)
-  "Return, after PREVIOUS, the integer field FIELD with VALUE.
-TYPE is the compact type of the value, `i32' unless the format fixes
-an `i64'."
+  "Return the compact integer after PREVIOUS for FIELD and VALUE with TYPE."
   (append (tired-test--thrift-header previous field (or type 5))
           (tired-test--zigzag value)))
 
@@ -640,16 +579,11 @@ an `i64'."
             (tired-test--leb128 count))))
 
 (defun tired-test--parquet-logical (tag)
-  "Return the bytes of a `LogicalType' union that names TAG.
-Every member of the union holds an empty struct, so the member takes
-a STOP byte and the union takes another."
+  "Return the bytes of a `LogicalType' union that names TAG."
   (append (tired-test--thrift-header 0 tag 12) (list 0 0)))
 
 (defun tired-test--parquet-element (name &rest args)
-  "Return the Thrift `SchemaElement' of NAME as a list of bytes.
-ARGS holds `:type', `:repetition', `:children', `:converted',
-`:precision', `:scale', `:field-id' and `:logical', the last as the
-tag of the `LogicalType' union."
+  "Return a Thrift `SchemaElement' for NAME with ARGS."
   (let ((fields (list (cons 1 (plist-get args :type))
                       (cons 3 (plist-get args :repetition))
                       (cons 4 name)
@@ -679,11 +613,7 @@ tag of the `LogicalType' union."
     (append bytes (list 0))))
 
 (defun tired-test--parquet-footer (&optional rows &rest args)
-  "Return a Thrift `FileMetaData' footer for ROWS rows.
-ARGS holds `:version' (default 1), `:row-groups' (default 1) and
-`:schema', a list of the byte lists that
-`tired-test--parquet-element' builds.  The default schema holds one
-field named `x'."
+  "Return a Thrift `FileMetaData' footer for ROWS with ARGS."
   (let* ((version (or (plist-get args :version) 1))
          (groups (or (plist-get args :row-groups) 1))
          (schema (or (plist-get args :schema)
@@ -712,8 +642,7 @@ field named `x'."
             (or tail-magic "PAR1"))))
 
 (defmacro tired-test--parquet-write (name schema &rest args)
-  "Write a Parquet file called NAME inside `root' with SCHEMA.
-ARGS reach `tired-test--parquet-footer'."
+  "Write Parquet NAME under `root' with SCHEMA and ARGS."
   (declare (indent 2) (debug t))
   `(tired-test--write-bytes ,name
      (tired-test--parquet-content

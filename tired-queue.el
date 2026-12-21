@@ -63,20 +63,12 @@
 (declare-function tired--redraw "tired-core" (&optional window))
 
 (defcustom tired-queue-reprint-delay 0.2
-  "Seconds between the last finished idle job and its repaint.
-One timer repaints every buffer that a job marked dirty, so a long
-walk costs few reprints."
+  "Seconds between the last finished idle job and its repaint."
   :type 'number
   :group 'tired)
 
 (cl-defstruct (tired--job (:constructor tired--job-create))
-  "One resumable unit of work on the idle queue.
-KEY names the job inside its KIND, so one key costs one job while it
-waits.  STEP advances the job and returns `:more' or `:done'.
-FINISH runs once after STEP returns `:done'.  BUDGET holds the
-seconds that one pass may spend on this job, or nil for no limit.
-OWNERS holds the buffers that wait for a repaint.  DATA holds the
-state of the job kind."
+  "One resumable unit of work on the idle queue."
   kind
   key
   step
@@ -86,8 +78,7 @@ state of the job kind."
   data)
 
 (defvar tired--queue-jobs nil
-  "Jobs that wait for a step.
-The head job runs first.")
+  "Jobs that wait for a step.")
 
 (defvar tired--queue-index (make-hash-table :test #'equal)
   "Hash table that maps a job key to the job that holds it.")
@@ -102,9 +93,7 @@ The head job runs first.")
   "Timer that repaints the buffers in `tired--queue-dirty'.")
 
 (defun tired--queue-index-key (job)
-  "Return the key that maps to JOB in `tired--queue-index'.
-The kind joins the key, so a size walk and an element count of one
-directory stay two jobs."
+  "Return the key that maps to JOB in `tired--queue-index'."
   (declare (pure t) (side-effect-free t))
   (let ((key (tired--job-key job)))
     (when key
@@ -130,8 +119,7 @@ directory stay two jobs."
       (tired--queue-drop job))))
 
 (defun tired--queue-enqueue (job)
-  "Push JOB onto the queue unless a job already holds its key.
-Return JOB when it joins the queue, and nil when it does not."
+  "Push JOB onto the queue unless a job already holds its key."
   (let ((key (tired--queue-index-key job)))
     (unless (and key (gethash key tired--queue-index))
       (when key
@@ -162,8 +150,7 @@ Return JOB when it joins the queue, and nil when it does not."
         (tired--queue-drop job)))))
 
 (defun tired--queue-forget-current ()
-  "Drop the current buffer as an owner and drop orphaned jobs.
-`kill-buffer-hook' runs this, because a dead buffer never repaints."
+  "Drop the current buffer as an owner and drop orphaned jobs."
   (tired--queue-forget-buffer (current-buffer)))
 
 (defun tired--queue-finish (job)
@@ -173,43 +160,20 @@ Return JOB when it joins the queue, and nil when it does not."
     (funcall (tired--job-finish job) job)))
 
 (defun tired--queue-holds-p (job)
-  "Return non-nil when JOB still holds its place in the queue.
-A pass that runs keeps its jobs in a local list, so this asks the
-index, and a job that `tired--queue-drop' removed during the pass
-costs no step."
+  "Return non-nil when JOB still holds its place in the queue."
   (declare (side-effect-free t))
   (let ((key (tired--queue-index-key job)))
     (or (null key)
         (eq (gethash key tired--queue-index) job))))
 
 (defconst tired--queue-delay 0.02
-  "Seconds between two idle queue passes.
-A normal timer chain reads subprocess output between two passes.
-An always-ripe idle timer chain does not: Emacs skips the wait that
-reads that output, so no process shows output and no sentinel runs
-until every queued job finishes.  Measured on Emacs 31.1, a child
-that writes after one second reaches its filter at once with this
-chain and after five seconds with an idle chain.")
+  "Seconds between two idle queue passes.")
 
 (defconst tired--queue-busy-delay 0.1
-  "Seconds between two passes while a key waits.
-A pass that a keystroke stops costs no step.  With the ordinary
-`tired--queue-delay', the next pass would follow after 0.02 seconds,
-so a burst of typing would arm fifty timers per second.  The longer
-gap reduces timer churn while the user types.")
+  "Seconds between two passes while a key waits.")
 
 (defun tired--queue-run ()
-  "Advance the queue until every job spends its budget or a key waits.
-Each step gives way to the next job, so one large job never holds
-the others.  A pass that leaves work arms its successor.
-A job stops at its own `tired--job-budget', so a mixed pass honors the
-option of every kind, and a nil budget bounds that job alone.  The
-pass adds the seconds that a step took, so a job that a previous pass
-left unfinished starts with a fresh budget.
-The pass takes the queue down while it runs, so a finished job drops
-from a short list and a job that joins the queue lands on a clean
-one; a rotation of the whole queue per step would cost one list copy
-per step."
+  "Advance the queue until every job spends its budget or a key waits."
   (setq tired--queue-timer nil)
   (let ((pending tired--queue-jobs)
         (kept nil)
@@ -264,18 +228,14 @@ per step."
         (tired--queue-reprint-schedule)))))
 
 (defun tired--queue-schedule (&optional delay)
-  "Arrange one more pass after DELAY seconds.
-DELAY defaults to `tired--queue-delay'.  The timer is a normal timer,
-because a ripe idle timer starves every subprocess of its output."
+  "Arrange one more pass after DELAY seconds."
   (unless (timerp tired--queue-timer)
     (setq tired--queue-timer
           (run-at-time (or delay tired--queue-delay) nil
                        #'tired--queue-wake))))
 
 (defun tired--queue-wake ()
-  "Run one queue pass unless input waits.
-A normal timer fires while Emacs reads a command too, so the gate
-sends the pass back to `tired--queue-schedule' when a key waits."
+  "Run one queue pass unless input waits."
   (setq tired--queue-timer nil)
   (cond
    ((null tired--queue-jobs) nil)
@@ -290,9 +250,7 @@ sends the pass back to `tired--queue-schedule' when a key waits."
                        #'tired--queue-reprint))))
 
 (defun tired--queue-reprint ()
-  "Repaint every dirty buffer that a window shows.
-A buffer that no window shows keeps its state and prints it at its
-next redraw."
+  "Repaint every dirty buffer that a window shows."
   (setq tired--queue-reprint-timer nil)
   (let ((dirty tired--queue-dirty))
     (setq tired--queue-dirty nil)

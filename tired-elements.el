@@ -101,77 +101,37 @@
     tired-elements-parquet
     tired-elements-pmtiles
     tired-elements-sections)
-  "Abnormal hook that counts the elements of one path.
-Each function receives the absolute file name and returns nil when
-it has no opinion, an integer for a count that it knows now, or a
-`tired--elements-job' for a count that it reads in steps.  The first
-non-nil result wins, so a cheap test belongs before an expensive
-read.  `tired-elements-directory' counts the immediate children of a
-directory, `tired-elements-json' counts a top-level JSON container in
-one `json-parse-buffer' step,
-`tired-elements-markdown' counts the top-level Markdown headings,
-`tired-elements-csv' counts the uncommented rows of a CSV file,
-`tired-elements-parquet' reads the row count of a Parquet footer,
-`tired-elements-pmtiles' counts the vector layers of a PMTiles
-archive, and `tired-elements-sections' counts the sections at depth
-zero of any other file that a handler claims."
+  "Abnormal hook that counts the elements of one path."
   :type 'hook
   :group 'tired)
 
 (defcustom tired-elements-budget 0.02
-  "Seconds that one idle pass spends on one element count job.
-A job stops when its own budget ends and waits for the next pass,
-whatever the budget of another job in the queue holds.  A nil value
-runs a job until it ends.  `input-pending-p' still stops a pass when a
-key waits."
+  "Seconds that one idle pass spends on one element count job."
   :type '(choice (number :tag "Seconds") (const :tag "No budget" nil))
   :group 'tired)
 
 (defcustom tired-elements-lookahead 100
-  "Number of rows below each window to queue for an element count.
-A listing of 40,000 rows queues about as many jobs as the screen
-holds, plus this many rows, so the first counts arrive at once and a
-scroll finds the next ones ready.  Zero queues the visible rows
-alone."
+  "Number of rows below each window to queue for an element count."
   :type '(integer 0 *)
   :group 'tired)
 
 (defcustom tired-elements-chunk-size 65536
-  "Target number of bytes that one step reads from a file.
-Only a dissector that reads a file in steps uses the value."
+  "Target number of bytes that one step reads from a file."
   :type '(integer 1 *)
   :group 'tired)
 
 (defcustom tired-elements-sync-limit (* 100 1024 1024)
-  "Largest input, in bytes, that a dissector holds at once.
-The JSON parser and the section fallback read a whole file in one
-step, and the Parquet dissector holds the footer.  A larger input
-keeps an empty cell, so the bound decides how long one idle pass can
-run and how much memory a parse holds.
-`json-parse-buffer' parses at C speed, so a 100 MB bound costs about a
-second there.  `tired-file-sections' parses a whole file in Elisp in
-one call, so a file near the bound blocks one idle pass for the length
-of that parse."
+  "Largest input, in bytes, that a dissector holds at once."
   :type '(integer 0 *)
   :group 'tired)
 
 (defcustom tired-elements-cache-ttl 60
-  "Seconds that a cached element count survives without a read.
-A redraw that shows a row refreshes its entry, so a shown file keeps
-its count.  `tired-refresh' drops every entry that no buffer read
-inside this window.  A nil value keeps every entry for the session."
+  "Seconds that a cached element count survives without a read."
   :type '(choice (number :tag "Seconds") (const :tag "Never" nil))
   :group 'tired)
 
 (cl-defstruct (tired--elements-job (:constructor tired--elements-job-create))
-  "One incremental read for the element count of one path.
-PATH is absolute.  STAMP holds the modification time and the size
-that the row reported when the job was queued, so a finished count
-lands in the cache for the file that the read saw.  HOOKS holds the
-hook value that the dissector ran with.  STEP is a function of this
-job that returns `:more' or `:done'.  STATE holds whatever the
-dissector keeps between steps.  COUNT holds the finished number, or
-nil for no count.  OFFSET and SIZE drive a chunked read."
+  "One incremental read for the element count of one path."
   path
   stamp
   hooks
@@ -182,48 +142,29 @@ nil for no count.  OFFSET and SIZE drive a chunked read."
   size)
 
 (cl-defstruct (tired--elements-record (:constructor tired--elements-record-create))
-  "One cached element count.
-STAMP holds the modification time and the size that the count
-describes, HOOKS the hook value that produced it, ACCESSED the
-`float-time' of the last read and COUNT the number itself, or nil for
-no count.  `tired--elements-hit' hands the entry to a redraw, so the
-fields stay apart instead of living in a positional list."
+  "One cached element count."
   stamp
   hooks
   accessed
   count)
 
 (defvar tired--elements-cache (make-hash-table :test #'equal)
-  "Global table of element counts.
-The key is the absolute file name and the value is a
-`tired--elements-record'.  Every Tired buffer shares the table, so one
-file costs one read.")
+  "Global table of element counts.")
 
 (defvar tired--elements-cache-permanent (make-hash-table :test #'equal)
-  "Table of element counts for `tired-persistent-directories'.
-A count of a path that matches one of those rules lands here instead
-of in `tired--elements-cache', under the same value.  No age drops a
-value: it lasts until `tired-clear-caches', a change of the rules or
-Emacs exits.")
+  "Table of element counts for `tired-persistent-directories'.")
 
 (defvar tired--elements-cache-rules nil
-  "Value of `tired-persistent-directories' that the table holds.
-`tired--elements-prune' compares it, so a change of the rules
-empties `tired--elements-cache-permanent' once.")
+  "Value of `tired-persistent-directories' that the table holds.")
 
 (defconst tired--elements-missing (make-symbol "tired--elements-missing")
   "Value that marks a path with no entry in `tired--elements-cache'.")
 
 (defvar tired--elements-always nil
-  "When non-nil, queue element counts even without a window.
-The test suite binds this to t.")
+  "When non-nil, queue element counts even without a window.")
 
 (defun tired--elements-stamp (entry)
-  "Return the `(MTIME SIZE)' stamp of ENTRY, or nil.
-A remote path returns nil, because every read there costs one
-network round trip.  A symbolic link reads the attributes of its
-target, so the count of a link describes the file that the link
-shows."
+  "Return the `(MTIME SIZE)' stamp of ENTRY, or nil."
   (declare (side-effect-free t))
   (let ((path (tired-entry-path entry)))
     (if (file-remote-p path)
@@ -237,11 +178,7 @@ shows."
               (tired-entry-size entry))))))
 
 (defun tired--elements-hit (table key stamp)
-  "Return the entry of TABLE for KEY under STAMP, or nil.
-A matching entry takes the current `float-time', because a redraw
-that shows the row counts as a read.  An entry that describes
-another modification time, another size or another hook value does
-not match."
+  "Return the entry of TABLE for KEY under STAMP, or nil."
   (let ((hit (gethash key table tired--elements-missing)))
     (when (and (not (eq hit tired--elements-missing))
                (equal (tired--elements-record-stamp hit) stamp)
@@ -251,19 +188,12 @@ not match."
       hit)))
 
 (defun tired--elements-entry (key stamp)
-  "Return the cache entry for KEY under STAMP, or nil.
-A matching entry takes the current `float-time', because a redraw
-that shows the row counts as a read.
-`tired--elements-cache-permanent' answers first, because a path that
-matches `tired-persistent-directories' keeps its count there."
+  "Return the cache entry for KEY under STAMP, or nil."
   (or (tired--elements-hit tired--elements-cache-permanent key stamp)
       (tired--elements-hit tired--elements-cache key stamp)))
 
 (defun tired--elements-value (row)
-  "Return the element count that ROW shows, or nil.
-A count that no cache entry holds is nil, and the idle queue fills it
-after the print.  A section row never reaches this function, because
-`tired--elements-show' reads the count of its struct."
+  "Return the element count that ROW shows, or nil."
   (when (tired-entry-p row)
     (when-let* ((stamp (tired--elements-stamp row))
                 (hit (tired--elements-entry
@@ -272,9 +202,7 @@ after the print.  A section row never reaches this function, because
       (tired--elements-record-count hit))))
 
 (defun tired--elements-enqueue (row)
-  "Queue ROW for a count unless a fresh count or a job holds it.
-A second buffer that shows the same path joins the running job, so
-one read serves every listing."
+  "Queue ROW for a count unless a fresh count or a job holds it."
   (let ((path (tired--path-key (tired-entry-path row)))
         (stamp (tired--elements-stamp row)))
     (when stamp
@@ -307,9 +235,7 @@ one read serves every listing."
     (point)))
 
 (defun tired--elements-shown-rows ()
-  "Return the rows that the windows of the listing show.
-Every window adds `tired-elements-lookahead' rows below its end, so a
-scroll finds the counts of the rows that it reveals."
+  "Return the rows that the windows of the listing show."
   (let (rows)
     (dolist (window (get-buffer-window-list (current-buffer) nil t))
       (dolist (row (tired--rows-between
@@ -321,15 +247,7 @@ scroll finds the counts of the rows that it reveals."
     (nreverse rows)))
 
 (defun tired--elements-queue ()
-  "Queue the rows that a window shows for an element count.
-`tired--redraw-buffer' calls this after the print, and a scroll calls
-it again through `tired--elements-scroll'.  Queue the rows backwards,
-so the job of the top row sits at the head of the queue and runs
-first.  A row whose count is fresh needs nothing, and a section row
-has no count.
-A listing that no window shows queues nothing and sets
-`tired--elements-deferred', so the next display queues its rows.  A
-test binds `tired--elements-always' to queue every row instead."
+  "Queue the rows that a window shows for an element count."
   (cond
    ((get-buffer-window-list (current-buffer) nil t)
     (setq tired--elements-deferred nil)
@@ -349,11 +267,7 @@ test binds `tired--elements-always' to queue every row instead."
   (eq (tired--job-kind job) 'elements))
 
 (defun tired--elements-advance (job)
-  "Advance JOB by one step, inside the buffer of the first owner.
-A dissector may read the entry table of the listing, so the buffer
-of the first owner stays current.  A dissector that signals finishes
-the job with no count, so one bad file never stops the queue.
-Return `:more' or `:done'."
+  "Advance JOB by one step, inside the buffer of the first owner."
   (let* ((data (tired--job-data job))
          (buffer (car (tired--job-owners job))))
     (condition-case err
@@ -372,10 +286,7 @@ Return `:more' or `:done'."
        :done))))
 
 (defun tired--elements-dispatch (job)
-  "Run `tired-elements-functions' for the path of JOB.
-An integer finishes the job.  A job hands its step and its state
-over, and the next step advances it.  When no dissector returns a
-usable result, the job finishes with no count."
+  "Run `tired-elements-functions' for the path of JOB."
   (setf (tired--elements-job-hooks job)
         (copy-sequence tired-elements-functions))
   (let ((result (run-hook-with-args-until-success
@@ -398,11 +309,7 @@ usable result, the job finishes with no count."
         :done))))
 
 (defun tired--elements-finish (job)
-  "Store the count of JOB and mark its buffers for a repaint.
-Store a nil count as well, so a file that no dissector understands
-costs no second read.  A path that matches
-`tired-persistent-directories' lands in
-`tired--elements-cache-permanent', so no window drops it."
+  "Store the count of JOB and mark its buffers for a repaint."
   (let* ((data (tired--job-data job))
          (path (tired--elements-job-path data)))
     (puthash path
@@ -417,15 +324,7 @@ costs no second read.  A path that matches
     (tired--queue-mark-dirty (tired--job-owners job))))
 
 (defun tired--elements-prune ()
-  "Drop the cached counts that a refresh invalidated.
-Drop a count that no buffer read for the cache window, and drop every
-count that another hook value produced, because the printed cell
-would keep the old number.  A change of
-`tired-persistent-directories' empties
-`tired--elements-cache-permanent' once, and no age drops a count that
-the rule protects.
-Return non-nil when a count left a table, so the caller queues the
-rows that it shows again."
+  "Drop the cached counts that a refresh invalidated."
   (let ((hooks (copy-sequence tired-elements-functions))
         (dropped nil))
     (unless (equal tired--elements-cache-rules tired-persistent-directories)
@@ -459,11 +358,7 @@ rows that it shows again."
     (and dropped t)))
 
 (defun tired-elements-clear-cache ()
-  "Drop every cached element count and count the shown rows again.
-The command has no key and no menu entry, so `M-x' alone reaches it.
-Use it for a file that changed without a move of its modification
-time or its size.  It empties `tired--elements-cache-permanent' as
-well, so a path under `tired-persistent-directories' reads again."
+  "Drop every cached element count and count the shown rows again."
   (interactive)
   (clrhash tired--elements-cache)
   (clrhash tired--elements-cache-permanent)
@@ -476,13 +371,7 @@ well, so a path under `tired-persistent-directories' reads again."
 ;;; Readers
 
 (defun tired--elements-read-range (path start end)
-  "Return the bytes of PATH from START to END as a unibyte string.
-Return nil when START is not below END.
-`insert-file-contents-literally' seeks on a local file, so a range
-read costs the bytes that the caller asks for and never the whole
-file.  A dissector that reads a
-tail or a header uses this helper, and `tired--elements-read' wraps
-it for a forward walk."
+  "Return the bytes of PATH from START to END as a unibyte string."
   (declare (side-effect-free t))
   (when (< start end)
     (with-temp-buffer
@@ -491,10 +380,7 @@ it for a forward walk."
       (buffer-string))))
 
 (defun tired--elements-read (job)
-  "Return the next chunk of JOB as a unibyte string, or nil.
-Read with `insert-file-contents-literally', so a dissector sees the
-bytes of the file and no decoded text.  A range read seeks on a local
-file, so one step reads one chunk and never the whole file."
+  "Return the next chunk of JOB as a unibyte string, or nil."
   (let* ((offset (or (tired--elements-job-offset job) 0))
          (end (min (or (tired--elements-job-size job) 0)
                    (+ offset tired-elements-chunk-size))))
@@ -506,17 +392,7 @@ file, so one step reads one chunk and never the whole file."
 ;;; JSON
 
 (defun tired-elements-json (path)
-  "Return the number of top-level items of the JSON file at PATH.
-A top-level array counts its items, and a top-level object counts
-its keys.  Return nil for a path without a `.json' suffix, for a file
-above `tired-elements-sync-limit', for a root that is neither an array nor
-an object, and for text that `json-parse-buffer' refuses.  A scalar
-root holds no top-level item, and the character count of a string
-root is no item count.
-One C parser reads the whole file in one step, because the scan of a
-byte at a time in Elisp costs about one microsecond per byte.  The
-size bound guards that step, and a file above the bound keeps an
-empty cell."
+  "Return the number of top-level items of the JSON file at PATH."
   (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.json\\'" path))
@@ -542,13 +418,7 @@ empty cell."
 ;;; Markdown
 
 (cl-defstruct (tired--markdown-state (:constructor tired--markdown-state-create))
-  "Scanner state for the top-level headings of a Markdown file.
-COUNTS holds one bucket per heading level, index 1 to 6.  FIRST is
-the level of the first heading, or nil.  LEFTOVER holds the partial
-line that the last chunk ended with.  FENCE holds the open code
-fence as a cons of its character and its length, or nil.
-PREVIOUS holds whether the last line was a paragraph line, which a
-setext underline needs."
+  "Scanner state for the top-level headings of a Markdown file."
   counts
   first
   leftover
@@ -556,15 +426,13 @@ setext underline needs."
   previous)
 
 (defun tired--markdown-fence-open (line)
-  "Return the code fence that LINE opens as a cons, or nil.
-The car is the fence character and the cdr holds its length."
+  "Return the code fence that LINE opens as a cons, or nil."
   (when (string-match "\\` \\{0,3\\}\\(`\\{3,\\}\\|~\\{3,\\}\\)" line)
     (let ((runs (match-string 1 line)))
       (cons (aref runs 0) (length runs)))))
 
 (defun tired--markdown-fence-closes-p (line fence)
-  "Return non-nil when LINE closes the code FENCE.
-The fence needs the same character and at least the same length."
+  "Return non-nil when LINE closes the code FENCE."
   (when (string-match "\\` \\{0,3\\}\\(`\\{3,\\}\\|~\\{3,\\}\\)[ \t]*\\'" line)
     (let ((runs (match-string 1 line)))
       (and (eq (aref runs 0) (car fence))
@@ -589,10 +457,7 @@ The fence needs the same character and at least the same length."
   state)
 
 (defun tired--markdown-line (state line)
-  "Update STATE with the heading of LINE and return STATE.
-A line inside a fence never counts, and a fence line never counts.
-A setext underline counts only under a paragraph line, so a thematic
-break after a blank line stays out."
+  "Update STATE with the heading of LINE and return STATE."
   (let ((fence (tired--markdown-state-fence state)))
     (cond
      (fence
@@ -620,9 +485,7 @@ break after a blank line stays out."
   state)
 
 (defun tired--markdown-scan (state string)
-  "Advance STATE over STRING and return STATE.
-Keep the last partial line for the next chunk, so a heading that a
-chunk boundary cuts in two still counts."
+  "Advance STATE over STRING and return STATE."
   (let ((text (concat (tired--markdown-state-leftover state) string))
         (start 0))
     (while (string-match "\n" text start)
@@ -636,10 +499,7 @@ chunk boundary cuts in two still counts."
   state)
 
 (defun tired--markdown-count (state)
-  "Return the number of headings that STATE puts at depth zero.
-The first heading sets the base, as it does in the section tree, so
-a file whose first heading is `##' counts its `##' headings.  A later
-shallower heading also prints at depth zero, so it joins the count."
+  "Return the number of headings that STATE puts at depth zero."
   (declare (pure t) (side-effect-free t))
   (when-let* ((first (tired--markdown-state-first state)))
     (let ((total 0)
@@ -651,8 +511,7 @@ shallower heading also prints at depth zero, so it joins the count."
       total)))
 
 (defun tired--markdown-step (job)
-  "Advance JOB over the next chunk of its Markdown file.
-Return `:done' when the file ended, after the last partial line."
+  "Advance JOB over the next chunk of its Markdown file."
   (let ((state (tired--elements-job-state job)))
     (if (>= (or (tired--elements-job-offset job) 0)
             (or (tired--elements-job-size job) 0))
@@ -669,10 +528,7 @@ Return `:done' when the file ended, after the last partial line."
       :more)))
 
 (defun tired-elements-markdown (path)
-  "Return a count or a job for the Markdown file at PATH.
-Count the headings that the section tree prints at depth zero, ATX
-and setext alike, and keep a fenced code block out.  Return nil for
-a path without a Markdown suffix, so the next dissector decides."
+  "Return a count or a job for the Markdown file at PATH."
   (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.\\(?:md\\|markdown\\)\\'" path))
@@ -683,13 +539,7 @@ a path without a Markdown suffix, so the next dissector decides."
 ;;; CSV
 
 (cl-defstruct (tired--csv-state (:constructor tired--csv-state-create))
-  "Scanner state for the rows of a CSV file.
-COUNT holds the rows that the scan counted.  START holds whether the
-next byte starts a record.  CONTENT holds whether the current record
-holds a byte.  COMMENT holds whether the current record starts with
-`#'.  IN-STRING and PENDING track a quoted field, where a doubled
-quote stands for one quote.  FIELD holds whether the next byte may
-open a quoted field."
+  "Scanner state for the rows of a CSV file."
   (count 0)
   start
   content
@@ -699,9 +549,7 @@ open a quoted field."
   field)
 
 (defun tired--csv-byte (state char)
-  "Advance STATE over one byte CHAR.
-Return `:consumed', or `:again' when a closing quote asks the caller
-to feed CHAR a second time, now outside the field."
+  "Advance STATE over one byte CHAR."
   (cond
    ((tired--csv-state-comment state)
     (when (eq char ?\n)
@@ -758,9 +606,7 @@ to feed CHAR a second time, now outside the field."
     :consumed)))
 
 (defun tired--csv-scan (state string)
-  "Advance STATE over STRING and return STATE.
-A quote that closes a field asks for its byte a second time, so the
-loop keeps its index and drops it only on `:consumed'."
+  "Advance STATE over STRING and return STATE."
   (let ((index 0)
         (length (length string)))
     (while (< index length)
@@ -769,9 +615,7 @@ loop keeps its index and drops it only on `:consumed'."
     state))
 
 (defun tired--csv-step (job)
-  "Advance JOB over the next chunk of its CSV file.
-Count a last row that the file ends without a newline.  Return
-`:done' when the file ended."
+  "Advance JOB over the next chunk of its CSV file."
   (let ((state (tired--elements-job-state job)))
     (if (>= (or (tired--elements-job-offset job) 0)
             (or (tired--elements-job-size job) 0))
@@ -788,11 +632,7 @@ Count a last row that the file ends without a newline.  Return
       :more)))
 
 (defun tired-elements-csv (path)
-  "Return a count or a job for the CSV file at PATH.
-Count every record that does not start with `#', the header line
-included, and skip a blank line.  A quoted field may hold a comma or
-a newline, so a `#' inside one never starts a comment.  Return nil
-for a path without a `.csv' suffix, so the next dissector decides."
+  "Return a count or a job for the CSV file at PATH."
   (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.csv\\'" path))
@@ -803,18 +643,14 @@ for a path without a `.csv' suffix, so the next dissector decides."
 ;;; Parquet
 
 (cl-defstruct (tired--parquet-state (:constructor tired--parquet-state-create))
-  "Scanner state for the footer of a Parquet file.
-PHASE holds `tail' before the last eight bytes read and `footer'
-afterwards.  START and LENGTH locate the Thrift footer, and BUFFER
-holds the footer bytes that the scan reads so far."
+  "Scanner state for the footer of a Parquet file."
   phase
   start
   (length 0)
   (buffer ""))
 
 (defun tired--parquet-tail (job state)
-  "Read the fixed tail of the file of JOB and locate its footer in STATE.
-Return `:more' when a footer was found, and `:done' otherwise."
+  "Read the fixed tail of the file of JOB and locate its footer in STATE."
   (let ((range (tired--parquet-footer-range
                 (tired--elements-job-path job))))
     (if (null range)
@@ -828,10 +664,7 @@ Return `:more' when a footer was found, and `:done' otherwise."
       :more)))
 
 (defun tired--parquet-footer (job state)
-  "Read one piece of the footer of the file of JOB into STATE.
-Hold the growing footer in the state and parse it again, so a schema
-larger than one chunk needs no resumable Thrift reader.  A footer
-larger than `tired-elements-sync-limit' keeps no count."
+  "Read one piece of the footer of the file of JOB into STATE."
   (let* ((path (tired--elements-job-path job))
          (start (tired--parquet-state-start state))
          (length (tired--parquet-state-length state))
@@ -862,20 +695,14 @@ larger than `tired-elements-sync-limit' keeps no count."
            (t :more)))))))
 
 (defun tired--parquet-step (job)
-  "Advance JOB over the footer of its Parquet file.
-Return `:done' when the row count arrives or the file holds none."
+  "Advance JOB over the footer of its Parquet file."
   (let ((state (tired--elements-job-state job)))
     (if (eq (tired--parquet-state-phase state) 'tail)
         (tired--parquet-tail job state)
       (tired--parquet-footer job state))))
 
 (defun tired-elements-parquet (path)
-  "Return a count or a job for the Parquet file at PATH.
-The footer at the end of the file holds the row count, so the
-dissector reads the tail and the start of the footer and never a
-data page.  A codec such as ZSTD touches the pages alone, so it
-never reaches the count.  Return nil for a path without a
-`.parquet' suffix."
+  "Return a count or a job for the Parquet file at PATH."
   (declare (side-effect-free t))
   (when (let ((case-fold-search t))
           (string-match-p "\\.parquet\\'" path))
@@ -886,20 +713,14 @@ never reaches the count.  Return nil for a path without a
 ;;; Sections
 
 (defun tired--elements-pmtiles-step (job)
-  "Count the vector layers of the PMTiles file of JOB.
-Set the count to nil when the metadata has no readable layers."
+  "Count the vector layers of the PMTiles file of JOB."
   (let ((layers (tired-pmtiles-vector-layers (tired--elements-job-path job))))
     (setf (tired--elements-job-count job)
           (and layers (length layers)))
     :done))
 
 (defun tired-elements-pmtiles (path)
-  "Return a job that counts the vector layers of PATH.
-The dissector reads the 127-byte header and the metadata range alone,
-so a large archive costs no directory or tile read.  Return nil for a
-path without a `.pmtiles' suffix.  A recognized path returns a job
-even when its metadata has no layers, so the hook stops and the
-section fallback does not parse the archive again."
+  "Return a job that counts the vector layers of PATH."
   (when (let ((case-fold-search t))
           (string-match-p "\\.pmtiles\\'" path))
     (tired--elements-job-create
@@ -907,12 +728,7 @@ section fallback does not parse the archive again."
      :state nil)))
 
 (defun tired-elements-sections (path)
-  "Return the number of top-level sections of PATH, or nil.
-Count the sections that print at depth zero, so the first section
-sets the base and a later shallower section joins the top level.
-Parse a file in one step, so a file above
-`tired-elements-sync-limit' returns nil and keeps an empty cell.
-Return nil when no handler claims PATH."
+  "Return the number of top-level sections of PATH, or nil."
   (let* ((attributes (file-attributes path))
          (size (and attributes (file-attribute-size attributes))))
     (when (and (integerp size)
@@ -928,12 +744,7 @@ Return nil when no handler claims PATH."
 ;;; Directories
 
 (defun tired-elements-directory (path)
-  "Return the number of immediate children of the directory at PATH.
-Count every immediate child, dotfiles included, and never a subtree.
-A shown directory already holds its names in its entry table, and a
-directory that the size walk read keeps its count in
-`tired--child-cache', so neither costs a second read.  Return nil
-for a file and for an unreadable directory."
+  "Return the number of immediate children of the directory at PATH."
   (declare (side-effect-free t))
   (when (file-directory-p path)
     (let ((table (and (derived-mode-p 'tired-mode)

@@ -156,11 +156,7 @@
                   (db query &optional values return-type))
 
 (defun tired--org-open-heading (section &optional other-window)
-  "Visit the org heading of SECTION and narrow to its subtree.
-Show the buffer in another window when OTHER-WINDOW is non-nil.
-Narrow only when `tired-org-narrow-on-open' is non-nil, the visited
-buffer uses Org mode and point sits on a heading.  A narrow that
-fails leaves the buffer wide."
+  "Visit SECTION's org heading and narrow, in another window with OTHER-WINDOW."
   (let ((buffer (tired--visit-section section other-window)))
     (when (and tired-org-narrow-on-open
                (buffer-live-p buffer))
@@ -170,10 +166,7 @@ fails leaves the buffer wide."
           (ignore-errors (org-narrow-to-subtree)))))))
 
 (defun tired--org-heading-span (headline)
-  "Return the (BEG . END) buffer span of the title of HEADLINE.
-Skip the stars, then search the title text on the heading line, so a
-TODO keyword, a priority cookie and a tag list stay out of the span.
-Return nil when the title does not appear verbatim."
+  "Return the (BEG . END) buffer span of the title of HEADLINE."
   (save-excursion
     (goto-char (org-element-property :begin headline))
     (when (re-search-forward "^\\*+[ \t]+" (line-end-position) t)
@@ -184,10 +177,7 @@ Return nil when the title does not appear verbatim."
           (cons (match-beginning 0) (match-end 0)))))))
 
 (defun tired--org-section-label (headline)
-  "Return the title of HEADLINE with the faces of its source text.
-The faces come from `org-mode' fontification, so a heading keeps the
-color of its level.  Return the plain raw value when the span holds
-no face."
+  "Return the title of HEADLINE with the faces of its source text."
   (let* ((span (tired--org-heading-span headline))
          (text (and span (buffer-substring (car span) (cdr span)))))
     (if (and text (text-property-not-all 0 (length text) 'face nil text))
@@ -195,13 +185,7 @@ no face."
       (or (org-element-property :raw-value headline) ""))))
 
 (defun tired-file-sections-org (_path)
-  "Return the headings of the current org buffer as section plists.
-The buffer already holds the file, so the handler ignores PATH.
-Parse with `org-element', so a heading inside a source block or an
-example block stays out of the listing.  The line of a heading is
-the line of its stars.  A label carries the faces that `org-mode'
-fontification gives the title.  Every section carries
-`tired--org-open-heading' as its action."
+  "Return the headings of the current org buffer as section plists."
   (require 'org)
   (require 'org-element)
   (delay-mode-hooks (org-mode))
@@ -218,15 +202,10 @@ fontification gives the title.  Every section carries
   "Sentinel that marks a form which `read' rejected.")
 
 (defconst tired--elisp-hidden-heads '(declare-function)
-  "Head symbols that the Emacs Lisp handler leaves out of a listing.
-A form with one of these heads speaks to the byte compiler alone, so
-it earns no row.  The form still holds its lines in the file, so the
-rows above and below it keep their own lines.")
+  "Head symbols that the Emacs Lisp handler leaves out of a listing.")
 
 (defun tired--elisp-label (form)
-  "Return a short label for the top-level FORM, or nil.
-The label holds the head symbol plus its first argument when that
-argument is a symbol or a quoted symbol."
+  "Return a short label for the top-level FORM, or nil."
   (declare (pure t) (side-effect-free t))
   (when (consp form)
     (let ((head (car form))
@@ -242,10 +221,7 @@ argument is a symbol or a quoted symbol."
        (t (symbol-name head))))))
 
 (defun tired--elisp-label-spans (form start)
-  "Return the source spans of the head and the argument of FORM at START.
-The value is a list of one or two (BEG . END) conses for the head
-symbol and, when the form names one, its symbol argument.  The value
-is nil when FORM does not start with an open paren."
+  "Return the source spans of the head and the argument of FORM at START."
   (when (and (consp form)
              (symbolp (car form))
              (eq (char-after start) ?\())
@@ -271,11 +247,7 @@ is nil when FORM does not start with an open paren."
         (nreverse spans)))))
 
 (defun tired--elisp-fontified-label (form start)
-  "Return the label of FORM at START with the faces of its source text.
-Return nil when FORM carries no label.  Copy the head symbol and the
-symbol argument out of the fontified current buffer, so each part keeps
-the face that `emacs-lisp-mode' gives it.  Return the plain label when
-the source spans do not reproduce it."
+  "Return the label of FORM at START with the faces of its source text."
   (when-let* ((label (tired--elisp-label form)))
     (let* ((spans (tired--elisp-label-spans form start))
            (pieces (mapcar (lambda (span)
@@ -287,13 +259,7 @@ the source spans do not reproduce it."
         label))))
 
 (defun tired-file-sections-elisp (_path)
-  "Return the top-level forms of the current Emacs Lisp buffer.
-The buffer already holds the file, so the handler ignores PATH.
-Only top-level forms become sections, so a form inside `progn'
-stays out.  A form whose head `tired--elisp-hidden-heads' names stays
-out too, because it speaks to the byte compiler alone.  A form that
-`read' rejects ends the scan.  Each label carries the faces that
-`emacs-lisp-mode' fontification gives its source text."
+  "Return the top-level forms of the current Emacs Lisp buffer."
   (delay-mode-hooks (emacs-lisp-mode))
   (font-lock-ensure)
   (let (sections)
@@ -320,17 +286,12 @@ out too, because it speaks to the byte compiler alone.  A form that
     (nreverse sections)))
 
 (defun tired--treesit-keyword-string (kind)
-  "Return KIND as a string that carries `font-lock-keyword-face'.
-A row whose source text holds no prefix of its own uses this string,
-so its kind word still reads like a keyword of the major mode."
+  "Return KIND as a string that carries `font-lock-keyword-face'."
   (declare (pure t) (side-effect-free t))
   (propertize (symbol-name kind) 'face 'font-lock-keyword-face))
 
 (defun tired--treesit-collapse-space (string)
-  "Return STRING with each run of whitespace replaced by one space.
-Trim both ends.  The parts that stay keep their text properties, so a
-keyword keeps the face that the major mode gave it, and one item
-prefix never breaks a row onto a second line."
+  "Return STRING with each run of whitespace replaced by one space."
   (let ((position 0)
         (end (length string))
         (parts nil))
@@ -347,11 +308,7 @@ prefix never breaks a row onto a second line."
     (string-trim (apply #'concat (nreverse parts)))))
 
 (defun tired--treesit-keyword-text (start end)
-  "Return the source text from START to END as a keyword prefix.
-Collapse the whitespace, so one row holds one line.  A part that
-carries no source face takes `font-lock-keyword-face', so a mode that
-fontifies nothing still shows a keyword.  Return nil when the range
-holds no text."
+  "Return the source text from START to END as a keyword prefix."
   (let ((text (tired--treesit-collapse-space (buffer-substring start end))))
     (when (> (length text) 0)
       (let ((position 0)
@@ -368,18 +325,14 @@ holds no text."
       text)))
 
 (defun tired--treesit-prefixed-label (prefix name)
-  "Return PREFIX and NAME as one label, separated by a space.
-Return NAME alone without a PREFIX, so a name that starts a row takes
-no leading space."
+  "Return PREFIX and NAME as one label, separated by a space."
   (declare (pure t) (side-effect-free t))
   (if (and prefix (> (length prefix) 0))
       (concat prefix " " name)
     name))
 
 (defun tired--rust-prefix-start (node)
-  "Return the position where the prefix text of NODE starts.
-Skip a visibility modifier, so a row never shows `pub' and a
-multi-line `pub(in path)' costs no line break."
+  "Return the position where the prefix text of NODE starts."
   (declare (side-effect-free t))
   (if-let* ((visibility
              (seq-find (lambda (child)
@@ -390,13 +343,7 @@ multi-line `pub(in path)' costs no line break."
     (treesit-node-start node)))
 
 (defun tired--rust-section-label (node kind)
-  "Return the label for the Rust item NODE of KIND.
-Take the item prefix from the source text, so a struct reads `struct'
-and a function reads `fn', `async fn' or `unsafe fn', and each prefix
-keeps the face that `rust-ts-mode' gave its keyword.  A visibility
-modifier stays out, so a struct never reads differently for `pub'.
-An impl block names its type and its trait, the way its source line
-does."
+  "Return the label for the Rust item NODE of KIND."
   (if (equal (treesit-node-type node) "impl_item")
       (if-let* ((body (treesit-node-child-by-field-name node "body")))
           (or (tired--treesit-keyword-text (tired--rust-prefix-start node)
@@ -440,9 +387,7 @@ does."
   "Tree-sitter section spec for a Markdown file.")
 
 (defun tired--treesit-field-text (node fields)
-  "Return the text of the first field of NODE that FIELDS names.
-Return nil when NODE carries none of the fields.  The text keeps the
-faces that the buffer fontification gave it."
+  "Return the text of the first field of NODE that FIELDS names."
   (declare (side-effect-free t))
   (seq-some (lambda (field)
               (when-let* ((child (treesit-node-child-by-field-name
@@ -457,9 +402,7 @@ faces that the buffer fontification gave it."
              nil nil #'equal))
 
 (defun tired--treesit-label (node kind spec)
-  "Return the label for NODE of KIND under SPEC.
-SPEC may name a `:label' function.  Without one, use the first
-`:fields' entry that NODE carries and fall back to `?' for the name."
+  "Return the label for NODE of KIND under SPEC."
   (if-let* ((function (plist-get spec :label)))
       (funcall function node kind)
     (format "%s %s" kind
@@ -468,46 +411,29 @@ SPEC may name a `:label' function.  Without one, use the first
                 "?"))))
 
 (defun tired--treesit-level (node spec depth)
-  "Return the level for NODE under SPEC, or DEPTH.
-SPEC may name a `:level' function, so a grammar that spells the level
-in a marker node does not rely on the tree depth."
+  "Return the level for NODE under SPEC, or DEPTH."
   (if-let* ((function (plist-get spec :level)))
       (funcall function node)
     depth))
 
 (defun tired--treesit-line (node spec)
-  "Return the line that NODE starts on under SPEC.
-SPEC may name a `:line' function, so a grammar that hides a prefix
-above NODE, such as a decorator, can move the line upward."
+  "Return the line that NODE starts on under SPEC."
   (if-let* ((function (plist-get spec :line)))
       (funcall function node)
     (line-number-at-pos (treesit-node-start node))))
 
 (defun tired--treesit-shown-p (node spec)
-  "Return non-nil when NODE appears as a section under SPEC.
-SPEC may name a `:filter' function, which receives NODE and decides
-whether NODE appears.  Without one every node of a known kind
-appears."
+  "Return non-nil when NODE appears as a section under SPEC."
   (let ((filter (plist-get spec :filter)))
     (or (null filter) (funcall filter node))))
 
 (defun tired--treesit-parent (node spec)
-  "Return the parent line that NODE gets from SPEC, or nil.
-SPEC may name a `:parent' function, which receives NODE and returns
-the line of the section row that holds it.  A grammar that nests one
-declaration inside another needs no such function, because its level
-follows the walk.  A grammar that places a child away from its
-parent, as Go does for a method and its type, does."
+  "Return the parent line that NODE gets from SPEC, or nil."
   (when-let* ((function (plist-get spec :parent)))
     (funcall function node)))
 
 (defun tired--treesit-walk (node spec depth)
-  "Return the section plists of NODE and its children under SPEC.
-DEPTH is the current nesting depth.  A node type listed in
-`:containers' raises the depth of its children by one.  A node that
-`:filter' rejects yields no section, and its children still walk.
-A `:max-depth' number drops NODE and its whole subtree when DEPTH
-exceeds it."
+  "Return section plists of NODE and children under SPEC at DEPTH."
   (let ((max-depth (plist-get spec :max-depth)))
     (when (or (null max-depth) (<= depth max-depth))
       (let* ((kind (tired--treesit-kind node spec))
@@ -527,12 +453,7 @@ exceeds it."
                         (treesit-node-children node t)))))))
 
 (defun tired--treesit-sections (spec)
-  "Return the section plists of the current buffer according to SPEC.
-SPEC is a plist with `:language', an optional `:mode', an optional
-`:require', `:kinds', optional `:containers', optional `:fields',
-optional `:filter', optional `:label', optional `:level', optional
-`:parent', optional `:line' and optional `:max-depth'.  Return nil
-when the grammar is missing, so the caller keeps a plain file row."
+  "Return the section plists of the current buffer according to SPEC."
   (require 'treesit)
   (let ((language (plist-get spec :language))
         ;; A fenced Markdown code block names another language, and a
@@ -551,9 +472,7 @@ when the grammar is missing, so the caller keeps a plain file row."
         (tired--treesit-walk root spec 0)))))
 
 (defun tired--markdown-section-level (node)
-  "Return the heading level of the Markdown NODE.
-An ATX heading counts its hash markers.  A setext heading takes
-level 1 from an `=' underline and level 2 from any other underline."
+  "Return the heading level of the Markdown NODE."
   (declare (side-effect-free t))
   (if (equal (treesit-node-type node) "atx_heading")
       (length (treesit-node-text (treesit-node-child node 0) t))
@@ -564,9 +483,7 @@ level 1 from an `=' underline and level 2 from any other underline."
       2)))
 
 (defun tired--markdown-section-label (node _kind)
-  "Return the text of the Markdown heading NODE without its marker.
-KIND stays unused.  The text keeps the faces that
-`markdown-ts-mode' gives it."
+  "Return the text of the Markdown heading NODE without its marker."
   (declare (side-effect-free t))
   (let ((content (or (treesit-node-child-by-field-name
                       node "heading_content")
@@ -574,36 +491,20 @@ KIND stays unused.  The text keeps the faces that
     (string-trim (treesit-node-text content))))
 
 (defun tired-file-sections-rust (_path)
-  "Return the items of the current Rust buffer as section plists.
-The buffer already holds the file, so the handler ignores PATH.
-Read functions, structs, enums, unions, traits, impl blocks, modules,
-type aliases, constants, statics and macros through tree-sitter.
-Return nil when the Rust grammar is missing."
+  "Return the items of the current Rust buffer as section plists."
   (tired--treesit-sections tired--rust-section-spec))
 
 (defun tired-file-sections-markdown (_path)
-  "Return the headings of the current Markdown buffer as section plists.
-The buffer already holds the file, so the handler ignores PATH.
-Read ATX and setext headings through tree-sitter, so a heading
-inside a fenced code block stays out of the listing.  Return nil
-when the Markdown grammar is missing."
+  "Return the headings of the current Markdown buffer as section plists."
   (tired--treesit-sections tired--markdown-section-spec))
 
 (defcustom tired-python-section-depth nil
-  "Largest Python section nesting level that the handler emits.
-A top-level class or def sits at level zero.  A member of a class,
-or a def inside a def, sits at level one, and a def inside a method
-sits at level two.  Nil emits every level.  A cap drops a deeper
-subtree whole, so a def below the cap never appears.  The section
-cache names this option, so a new value re-parses an unchanged file
-on the next redraw."
+  "Largest Python section nesting level that the handler emits."
   :type '(choice (const :tag "Every level" nil) integer)
   :group 'tired)
 
 (defun tired--python-definition-start (node)
-  "Return the start of NODE, or of the decorators above it.
-A `decorated_definition' holds its decorators and the definition, so
-a decorated def starts at its first decorator."
+  "Return the start of NODE, or of the decorators above it."
   (declare (side-effect-free t))
   (let ((parent (treesit-node-parent node)))
     (if (and parent
@@ -612,15 +513,12 @@ a decorated def starts at its first decorator."
       (treesit-node-start node))))
 
 (defun tired--python-section-line (node)
-  "Return the line that the Python section NODE starts on.
-A decorated definition takes the line of its first decorator."
+  "Return the line that the Python section NODE starts on."
   (declare (side-effect-free t))
   (line-number-at-pos (tired--python-definition-start node)))
 
 (defun tired--python-assignment-label (node kind)
-  "Return the label for the Python assignment NODE of KIND.
-Show the target and its annotation without the `=' sign.  Fall back
-to KIND alone when the source holds no `right' field."
+  "Return the label for the Python assignment NODE of KIND."
   (if-let* ((right (treesit-node-child-by-field-name node "right"))
             (prefix (tired--treesit-keyword-text (treesit-node-start node)
                                                  (treesit-node-start right)))
@@ -632,11 +530,7 @@ to KIND alone when the source holds no `right' field."
     (tired--treesit-keyword-string kind)))
 
 (defun tired--python-section-label (node kind)
-  "Return the label for the Python NODE of KIND.
-A class or def repeats the prefix of its source line, so a function
-reads `def fetch' or `async def fetch', and a decorated definition
-keeps its decorators.  Each part keeps the face that
-`python-ts-mode' gave it."
+  "Return the label for the Python NODE of KIND."
   (if (equal (treesit-node-type node) "assignment")
       (tired--python-assignment-label node kind)
     (if-let* ((name (treesit-node-child-by-field-name node "name")))
@@ -647,9 +541,7 @@ keeps its decorators.  Each part keeps the face that
       (tired--treesit-keyword-string kind))))
 
 (defun tired--python-node-shown-p (node)
-  "Return non-nil when NODE belongs in a Python listing.
-Keep every class and def.  Keep an assignment only at the top level
-of the file, so a local variable and a class attribute stay out."
+  "Return non-nil when NODE belongs in a Python listing."
   (declare (side-effect-free t))
   (if (equal (treesit-node-type node) "assignment")
       (let* ((statement (treesit-node-parent node))
@@ -673,29 +565,17 @@ of the file, so a local variable and a class attribute stay out."
   "Tree-sitter section spec for a Python file.")
 
 (defun tired-file-sections-python (_path)
-  "Return the classes, defs and module-level assignments of this Python buffer.
-The buffer already holds the file, so the handler ignores PATH.
-Read every class and def through tree-sitter and indent a member by
-the class or def that holds it.  A module-level assignment becomes a
-variable row, and a decorated definition starts at its first
-decorator.  Read the depth cap from `tired-python-section-depth'.
-Return nil when the Python grammar is missing."
+  "Return the classes, defs and module-level assignments of this Python buffer."
   (let ((spec tired--python-section-spec))
     (when tired-python-section-depth
       (setq spec (append spec (list :max-depth tired-python-section-depth))))
     (tired--treesit-sections spec)))
 
 (defvar tired--go-type-starts nil
-  "Hash table of every top-level Go type name of the current buffer.
-The value is the start of the `type_spec' node, so a method indents
-under a type that the file declares above it.
-`tired-file-sections-go' binds the variable to nil for one parse, and
-`tired--go-type-start' fills it on first use.")
+  "Hash table of every top-level Go type name of the current buffer.")
 
 (defun tired--go-collect-type-starts ()
-  "Return a hash table from each top-level Go type name to its start.
-The value of a name is the start of its `type_spec' node, so every
-name of one `type' block has its own position."
+  "Return a hash table from each top-level Go type name to its start."
   (declare (side-effect-free t))
   (let ((root (treesit-buffer-root-node 'go))
         (table (make-hash-table :test #'equal)))
@@ -710,17 +590,13 @@ name of one `type' block has its own position."
     table))
 
 (defun tired--go-type-start (name)
-  "Return the position of the Go type NAME in this buffer, or nil.
-Fill `tired--go-type-starts' on first use, so one parse walks the
-type declarations once."
+  "Return the position of the Go type NAME in this buffer, or nil."
   (unless tired--go-type-starts
     (setq tired--go-type-starts (tired--go-collect-type-starts)))
   (gethash name tired--go-type-starts))
 
 (defun tired--go-receiver-name (node)
-  "Return the receiver type name of the Go method declaration NODE.
-Drop a pointer star and a type argument list, so a method of `*Set[T]'
-names the type `Set'.  Return nil when NODE names no receiver type."
+  "Return the receiver type name of the Go method declaration NODE."
   (declare (side-effect-free t))
   (when-let* ((receiver (treesit-node-child-by-field-name node "receiver"))
               (parameter (seq-find (lambda (child)
@@ -733,8 +609,7 @@ names the type `Set'.  Return nil when NODE names no receiver type."
       (replace-regexp-in-string "\\[.*\\'" "" text))))
 
 (defun tired--go-name-texts (node)
-  "Return the declared names of the Go constant or variable spec NODE.
-Each name keeps the faces that the buffer fontification gave it."
+  "Return the declared names of the Go constant or variable spec NODE."
   (declare (side-effect-free t))
   (let (names)
     (dotimes (index (treesit-node-child-count node t))
@@ -745,13 +620,7 @@ Each name keeps the faces that the buffer fontification gave it."
     (nreverse names)))
 
 (defun tired--go-section-label (node kind)
-  "Return the label for the Go NODE of KIND.
-A declaration that starts with its keyword takes the keyword from the
-source text, so a function reads `func' and a method reads
-`func (c *Config)', and each keyword keeps the face that `go-ts-mode'
-gave it.  A type, constant or variable spec sits inside its
-declaration, so its kind word carries `font-lock-keyword-face' alone.
-A constant and a variable name every name that one spec declares."
+  "Return the label for the Go NODE of KIND."
   (let ((name (pcase (treesit-node-type node)
                 ((or "const_spec" "var_spec")
                  (or (string-join (tired--go-name-texts node) ", ") "?"))
@@ -767,9 +636,7 @@ A constant and a variable name every name that one spec declares."
                                      name))))
 
 (defun tired--go-node-shown-p (node)
-  "Return non-nil when NODE belongs in a Go listing.
-Keep a declaration at the top level of the file, and drop the one
-inside a function body or a nested block."
+  "Return non-nil when NODE belongs in a Go listing."
   (declare (side-effect-free t))
   (let* ((parent (treesit-node-parent node))
          (container (and parent (treesit-node-parent parent))))
@@ -779,9 +646,7 @@ inside a function body or a nested block."
              (equal (treesit-node-type container) "source_file")))))
 
 (defun tired--go-node-level (node)
-  "Return the level of the Go NODE.
-A method indents one level under the type that the file declares
-above it.  Every other declaration sits at level zero."
+  "Return the level of the Go NODE."
   (if (and (equal (treesit-node-type node) "method_declaration")
            (when-let* ((name (tired--go-receiver-name node))
                        (start (tired--go-type-start name)))
@@ -790,11 +655,7 @@ above it.  Every other declaration sits at level zero."
     0))
 
 (defun tired--go-node-parent (node)
-  "Return the line of the Go type that holds the method NODE.
-Return nil for a declaration that names no type above it, so a method
-that precedes its type stays at level zero.  The listing keeps source
-order, so a function may sit between the type row and the method row,
-and only a parent line keeps the fold on the type."
+  "Return the line of the Go type that holds the method NODE."
   (when (equal (treesit-node-type node) "method_declaration")
     (when-let* ((name (tired--go-receiver-name node))
                 (start (tired--go-type-start name)))
@@ -817,20 +678,13 @@ and only a parent line keeps the fold on the type."
   "Tree-sitter section spec for a Go file.")
 
 (defun tired-file-sections-go (_path)
-  "Return the declarations of the current Go buffer as section plists.
-The buffer already holds the file, so the handler ignores PATH.
-Read functions, methods, types, constants and variables through
-tree-sitter.  A method indents under the type that the file declares
-above it, and a declaration inside a function body stays out.  Return
-nil when the Go grammar is missing."
+  "Return the declarations of the current Go buffer as section plists."
   (let ((tired--go-type-starts nil))
     (tired--treesit-sections tired--go-section-spec)))
 
 (defconst tired--cargo-tables '("features" "dependencies"
                                 "dev-dependencies" "build-dependencies")
-  "Table names that the Cargo manifest handler lists.
-A table with any other name stays out, so `[patch.crates-io]' and
-`[target.'cfg(...)'.dependencies]' show no section.")
+  "Table names that the Cargo manifest handler lists.")
 
 (defconst tired--cargo-section-spec
   '(:language toml
@@ -862,9 +716,7 @@ A table with any other name stays out, so `[patch.crates-io]' and
             (treesit-node-children node t)))
 
 (defun tired--toml-key (node)
-  "Return the key text of the TOML pair or table NODE.
-Strip the quotes of a quoted key, so a quoted crate name reads like
-a bare one."
+  "Return the key text of the TOML pair or table NODE."
   (declare (side-effect-free t))
   (when-let* ((child (tired--toml-key-node node)))
     (if (equal (treesit-node-type child) "quoted_key")
@@ -872,10 +724,7 @@ a bare one."
       (treesit-node-text child t))))
 
 (defun tired--toml-key-label (node)
-  "Return the key text of the TOML pair or table NODE with its faces.
-Strip the quotes of a quoted key, so a quoted crate name reads like a
-bare one.  The text keeps the faces that the buffer fontification
-gave it."
+  "Return the key text of the TOML pair or table NODE with its faces."
   (declare (side-effect-free t))
   (when-let* ((child (tired--toml-key-node node)))
     (if (equal (treesit-node-type child) "quoted_key")
@@ -907,9 +756,7 @@ gave it."
     (treesit-node-text value t)))
 
 (defun tired--cargo-node-shown-p (node)
-  "Return non-nil when NODE belongs in a Cargo manifest listing.
-Keep the four tables that `tired--cargo-tables' names and the pairs
-inside them, so a pair of another table stays out."
+  "Return non-nil when NODE belongs in a Cargo manifest listing."
   (declare (side-effect-free t))
   (pcase (treesit-node-type node)
     ((or "table" "table_array_element")
@@ -918,10 +765,7 @@ inside them, so a pair of another table stays out."
      (member (tired--toml-key (treesit-node-parent node)) tired--cargo-tables))))
 
 (defun tired--cargo-version (value)
-  "Return the version text of the TOML pair VALUE.
-VALUE holds either a version string or an inline table with a
-`version' key.  Return nil when VALUE names no version.  The text
-keeps the faces that the buffer fontification gave it."
+  "Return the version text of the TOML pair VALUE."
   (declare (side-effect-free t))
   (pcase (and value (treesit-node-type value))
     ("string" (tired--toml-unquote (treesit-node-text value)))
@@ -930,9 +774,7 @@ keeps the faces that the buffer fontification gave it."
        (tired--toml-unquote (treesit-node-text node))))))
 
 (defun tired--cargo-badges (value)
-  "Return the badge strings of the TOML pair VALUE.
-An inline table with `optional = true' earns `[optional]', and one
-with `default-features = false' earns `[no-default]'."
+  "Return the badge strings of the TOML pair VALUE."
   (declare (side-effect-free t))
   (when (and value (equal (treesit-node-type value) "inline_table"))
     (delq nil
@@ -943,11 +785,7 @@ with `default-features = false' earns `[no-default]'."
                   "[no-default]")))))
 
 (defvar tired--cargo-columns nil
-  "Column widths of the Cargo manifest in the current buffer.
-The value is a cons `(KEY . VERSION)'.  `tired-file-sections-cargo'
-binds the variable to nil for one parse, and `tired--cargo-measure'
-fills it on first use, so every listed table of a file shares both
-columns.")
+  "Column widths of the Cargo manifest in the current buffer.")
 
 ;; One key column and one version column span the whole file, so a
 ;; feature arrow, a dependency version and a dependency badge each
@@ -955,9 +793,7 @@ columns.")
 ;; The labels stay plain strings, so the filter, the copy commands and
 ;; the tests read them like any other label.
 (defun tired--cargo-measure ()
-  "Return the column widths of the four listed tables in this buffer.
-Measure the file once, then reuse the value.  The car is the widest
-key length, and the cdr is the widest version length."
+  "Return the column widths of the four listed tables in this buffer."
   (or tired--cargo-columns
       (setq tired--cargo-columns
             (let ((root (treesit-buffer-root-node 'toml))
@@ -982,21 +818,15 @@ key length, and the cdr is the widest version length."
   (concat text (make-string (max 0 (- width (length text))) ?\s)))
 
 (defun tired--cargo-padded-key (key)
-  "Return KEY padded to the key column of the Cargo manifest.
-The column covers every listed table of the file, so a feature
-arrow and a dependency version start in one place."
+  "Return KEY padded to the key column of the Cargo manifest."
   (tired--cargo-pad key (car (tired--cargo-measure))))
 
 (defun tired--cargo-padded-version (version)
-  "Return VERSION padded to the version column of the manifest.
-The column covers every listed table of the file, so the badges of
-a dependency start in one place."
+  "Return VERSION padded to the version column of the manifest."
   (tired--cargo-pad version (cdr (tired--cargo-measure))))
 
 (defun tired--cargo-table-label (node)
-  "Return the label of the Cargo table NODE.
-The label names the table and counts its entries.  The name keeps the
-faces that the buffer fontification gave it."
+  "Return the label of the Cargo table NODE."
   (declare (side-effect-free t))
   (concat (or (tired--toml-key-label node) "")
           (format " (%d)"
@@ -1005,8 +835,7 @@ faces that the buffer fontification gave it."
                              (treesit-node-children node t)))))
 
 (defun tired--cargo-member-texts (value)
-  "Return the member texts of the TOML array VALUE with their faces.
-VALUE holds the value node of a feature pair."
+  "Return the member texts of the TOML array VALUE with their faces."
   (declare (side-effect-free t))
   (when (and value (equal (treesit-node-type value) "array"))
     (mapcar (lambda (child)
@@ -1016,11 +845,7 @@ VALUE holds the value node of a feature pair."
                         (treesit-node-children value)))))
 
 (defun tired--cargo-feature-label (node key)
-  "Return the label of the feature NODE under the plain key KEY.
-List the members of the feature, so the row answers what the
-feature turns on.  Pad the feature name to the key column, so every
-arrow of the manifest sits in one place.  The feature name and each
-member keep the faces of their source text."
+  "Return the label of the feature NODE under the plain key KEY."
   (let* ((members (tired--cargo-member-texts
                    (tired--toml-pair-value node)))
          (name (tired--cargo-padded-key
@@ -1030,10 +855,7 @@ member keep the faces of their source text."
       key)))
 
 (defun tired--cargo-dependency-label (node key)
-  "Return the label of the dependency NODE under the plain key KEY.
-The label holds the crate name, its version and its badges.  Pad
-the version to the version column, so the badges line up.  The crate
-name and the version keep the faces of their source text."
+  "Return the label of the dependency NODE under the plain key KEY."
   (let* ((value (tired--toml-pair-value node))
          (name (tired--cargo-padded-key
                 (or (tired--toml-key-label node) key)))
@@ -1044,10 +866,7 @@ name and the version keep the faces of their source text."
                          (when badges (concat " " (string-join badges " ")))))))
 
 (defun tired--cargo-section-label (node _kind)
-  "Return the label of the Cargo manifest NODE.
-KIND stays unused, because the parent table decides the label
-shape: a pair of `[features]' lists members, and a pair of any
-other listed table holds a dependency."
+  "Return the label of the Cargo manifest NODE."
   (if (equal (treesit-node-type node) "pair")
       (let ((key (tired--toml-key node))
             (parent (tired--toml-key (treesit-node-parent node))))
@@ -1057,33 +876,19 @@ other listed table holds a dependency."
     (tired--cargo-table-label node)))
 
 (defun tired-file-sections-cargo (_path)
-  "Return the tables of the current Cargo manifest buffer as sections.
-The buffer already holds the file, so the handler ignores PATH.
-Read the `features', `dependencies', `dev-dependencies' and
-`build-dependencies' tables through tree-sitter, with their entries
-one level below.  Bind one key column and one version column for
-the whole file, so the feature arrows and the dependency versions
-line up.  Return nil when the TOML grammar is missing."
+  "Return the tables of the current Cargo manifest buffer as sections."
   (let ((tired--cargo-columns nil))
     (tired--treesit-sections tired--cargo-section-spec)))
 
 (defun tired--painted-token (text face)
-  "Return TEXT painted with FACE, or an empty string for nil TEXT.
-The separators of a label stay plain, so only the token takes the
-color.  The section cell mirrors FACE into `font-lock-face', and a
-handler that mixes a name, a type and a keyword builds its label
-from these tokens."
+  "Return TEXT painted with FACE, or an empty string for nil TEXT."
   (declare (pure t) (side-effect-free t))
   (if (or (null text) (string-empty-p text))
       ""
     (propertize text 'face face)))
 
 (defun tired--sqlite-column-label (row)
-  "Return the label for the `PRAGMA table_info' ROW of one column.
-ROW holds the column id, name, declared type, NOT NULL flag, default
-value and primary key flag.  Paint the name, the type and each
-constraint keyword with its own face, so a column row reads like a
-declaration."
+  "Return the label for the `PRAGMA table_info' ROW of one column."
   (declare (pure t) (side-effect-free t))
   (let ((tokens nil)
         (name (nth 1 row))
@@ -1108,9 +913,7 @@ declaration."
   (concat "\"" (string-replace "\"" "\"\"" name) "\""))
 
 (defun tired--sqlite-table-count (db table)
-  "Return the number of rows that DB holds in TABLE.
-A view answers the same query, because SQLite counts its rows on a
-read.  Return nil when the query fails."
+  "Return the number of rows that DB holds in TABLE."
   (declare (side-effect-free t))
   (condition-case nil
       (car (car (sqlite-select
@@ -1119,10 +922,7 @@ read.  Return nil when the query fails."
     (error nil)))
 
 (defun tired--sqlite-open-table (section table &optional _other-window)
-  "Open the database that SECTION belongs to at TABLE.
-Open the database in `sqlite-mode' and move point to the row of
-TABLE.  OTHER-WINDOW stays unused, because `sqlite-mode-open-file'
-chooses the window itself."
+  "Open the database that SECTION belongs to at TABLE."
   (require 'sqlite-mode)
   (sqlite-mode-open-file (tired-section-path section))
   (goto-char (point-min))
@@ -1130,15 +930,7 @@ chooses the window itself."
     (beginning-of-line)))
 
 (defun tired-file-sections-sqlite (path)
-  "Return the tables and columns of the SQLite database at PATH.
-The handler uses the built-in `sqlite' support, so it needs no
-external tool.  Each table and view is a section and its columns
-follow one level deeper.  A database has no lines, so a section
-carries a synthetic ordinal and its action opens the table or view
-in `sqlite-mode'.  A table or view section also carries the number
-of rows that it holds, so the Elements column answers for it.
-Return nil when Emacs lacks SQLite support or when PATH holds no
-readable database."
+  "Return the tables and columns of the SQLite database at PATH."
   (when (and (fboundp 'sqlite-available-p) (sqlite-available-p))
     (condition-case nil
         (let ((db (sqlite-open path t))
@@ -1175,11 +967,7 @@ readable database."
       (error nil))))
 
 (defun tired--parquet-field-label (field)
-  "Return the label for the schema FIELD plist of one Parquet field.
-FIELD is one field plist from the `:schema' list of
-`tired-parquet-schema'.  Paint the name, the physical type, the
-logical type and each repetition keyword with its own face, so a
-field row reads like a declaration."
+  "Return the label for the schema FIELD plist of one Parquet field."
   (declare (pure t) (side-effect-free t))
   (let ((tokens nil)
         (type (plist-get field :physical))
@@ -1225,12 +1013,7 @@ field row reads like a declaration."
     (string-join (nreverse tokens) " ")))
 
 (defun tired--parquet-wrapper-p (field parent)
-  "Return non-nil when FIELD is the group that a PARENT inserts.
-A LIST or MAP field has no leaf of its own: the format hangs a
-`REPEATED' group named `list' or `key_value' under it and puts the
-element below that group.  Such a row carries no fact that the
-schema does not already show, so the listing hides it and lifts its
-child one level."
+  "Return non-nil when FIELD is the group that a PARENT inserts."
   (declare (pure t) (side-effect-free t))
   (and parent
        (member (plist-get parent :converted) '("LIST" "MAP"))
@@ -1240,10 +1023,7 @@ child one level."
        (> (or (plist-get field :children) 0) 0)))
 
 (defun tired--parquet-visible-fields (schema)
-  "Return (FIELD . LEVEL) conses for the rows that SCHEMA prints.
-The root element names the file and not a field, so it stays out.
-A wrapper group stays out too, and every field below it moves up
-one level, so a LIST field reads as its element alone."
+  "Return (FIELD . LEVEL) conses for the rows that SCHEMA prints."
   (declare (pure t) (side-effect-free t))
   (let ((open nil)
         (first t)
@@ -1265,14 +1045,7 @@ one level, so a LIST field reads as its element alone."
     (nreverse rows)))
 
 (defun tired-file-sections-parquet (path)
-  "Return the schema of the Parquet file at PATH as sections.
-The handler reads the footer at the end of the file, so it needs no
-buffer contents and `tired-section-path-handlers' keeps the reader
-from copying a whole file for it.  A version row carries the count
-of rows and of row groups, and the fields of the schema follow, one
-level deeper for every nesting.  A database and a Parquet file have
-no lines, so a section carries a synthetic ordinal.  Return nil when
-the file carries no readable footer."
+  "Return the schema of the Parquet file at PATH as sections."
   (declare (side-effect-free t))
   (when-let* ((metadata (tired-parquet-schema path))
               (schema (plist-get metadata :schema))
@@ -1303,12 +1076,7 @@ the file carries no readable footer."
       (nreverse sections))))
 
 (defun tired-file-sections-pmtiles (path)
-  "Return the vector layers of the PMTiles archive at PATH as sections.
-The handler reads the header and metadata range itself, so
-`tired-section-path-handlers' keeps the whole archive out of a
-buffer.  Each vector layer takes one row at level zero, named by its
-id.  A PMTiles archive has no lines, so a section carries a synthetic
-ordinal.  Return nil when PATH holds no readable vector layers."
+  "Return the vector layers of the PMTiles archive at PATH as sections."
   (let ((line 0))
     (mapcar (lambda (layer)
               (list :label layer
@@ -1321,17 +1089,14 @@ ordinal.  Return nil when PATH holds no readable vector layers."
   "Size of one tar header block and of one tar data block.")
 
 (defun tired--tar-field (header start end)
-  "Return the HEADER text between START and END.
-Stop at the first NUL byte, as the format intends."
+  "Return the HEADER text between START and END."
   (declare (pure t) (side-effect-free t))
   (let* ((text (substring header start end))
          (nul (cl-position 0 text)))
     (substring text 0 (or nul (length text)))))
 
 (defun tired--tar-number (text)
-  "Return the number that the tar header field TEXT holds.
-Read an octal field, and a GNU base-256 field that sets the high bit
-of its first byte.  Return 0 for an empty field."
+  "Return the number that the tar header field TEXT holds."
   (declare (pure t) (side-effect-free t))
   (let ((first (and (> (length text) 0) (aref text 0))))
     (cond
@@ -1351,9 +1116,7 @@ of its first byte.  Return 0 for an empty field."
           (string-to-number text 8)))))))
 
 (defun tired--tar-pax-records (text)
-  "Return the extended header records of TEXT as an alist.
-Each record holds a decimal length, a space, the KEY=VALUE text and a
-newline."
+  "Return the extended header records of TEXT as an alist."
   (declare (pure t) (side-effect-free t))
   (let ((index 0)
         (end (length text))
@@ -1376,9 +1139,7 @@ newline."
     (nreverse records)))
 
 (defun tired--tar-header-name (header)
-  "Return the member name that the tar HEADER holds.
-Join the ustar prefix field and the name field when the prefix holds
-text."
+  "Return the member name that the tar HEADER holds."
   (declare (pure t) (side-effect-free t))
   (let ((name (tired--tar-field header 0 100))
         (prefix (tired--tar-field header 345 500)))
@@ -1390,9 +1151,7 @@ text."
   (replace-regexp-in-string "\0+" "" text))
 
 (defun tired--tar-member-name (name)
-  "Return the archive member NAME as a plain relative path, or nil.
-Drop a leading `./' and trailing slashes, and reject the archive
-root and a name that leaves the archive."
+  "Return the archive member NAME as a plain relative path, or nil."
   (declare (pure t) (side-effect-free t))
   (let ((name (replace-regexp-in-string
                "\\`\\./" "" (tired--tar-plain-text name))))
@@ -1417,19 +1176,14 @@ root and a name that leaves the archive."
     depth))
 
 (defun tired--tar-end-block-p (position)
-  "Return non-nil when the block at POSITION holds no member.
-An archive ends with a block of NUL bytes."
+  "Return non-nil when the block at POSITION holds no member."
   (declare (side-effect-free t))
   (not (string-match-p "[^\0]"
                        (buffer-substring-no-properties
                         position (+ position tired--tar-block)))))
 
 (defun tired--tar-entries ()
-  "Return the members of the tar archive in the current buffer.
-Each member is a plist with `:name', `:size', `:type', `:offset' and
-`:link'.  Read the 512-byte headers, and follow the GNU long-name and
-the pax extended headers that change a name, a size or a link.  The
-buffer must hold the raw bytes of the archive."
+  "Return the members of the tar archive in the current buffer."
   (declare (side-effect-free t))
   (let ((position (point-min))
         (end (point-max))
@@ -1486,8 +1240,7 @@ buffer must hold the raw bytes of the archive."
     (nreverse entries)))
 
 (defun tired--tar-member-label (entry)
-  "Return the row label for the archive member ENTRY.
-A directory keeps a trailing slash, and a link names its target."
+  "Return the row label for the archive member ENTRY."
   (declare (pure t) (side-effect-free t))
   (let ((name (plist-get entry :name))
         (type (plist-get entry :type))
@@ -1499,9 +1252,7 @@ A directory keeps a trailing slash, and a link names its target."
               ""))))
 
 (defun tired--tar-sections ()
-  "Return the section plists of the tar archive in the current buffer.
-A member row carries a synthetic ordinal as its line, because an
-archive has no lines.  Its action extracts the member."
+  "Return the section plists of the tar archive in the current buffer."
   (declare (side-effect-free t))
   (let ((line 0))
     (mapcar (lambda (entry)
@@ -1515,9 +1266,7 @@ archive has no lines.  Its action extracts the member."
             (tired--tar-entries))))
 
 (defun tired--tar-archive-buffer (path)
-  "Return a new buffer that holds the raw bytes of the archive at PATH.
-`insert-file-contents' decompresses a compressed archive, because
-`jka-compr' handles the compressed suffix."
+  "Return a new buffer that holds the raw bytes of the archive at PATH."
   (with-current-buffer (generate-new-buffer " *tired-tar*" t)
     (let ((coding-system-for-read 'no-conversion))
       (insert-file-contents path))
@@ -1525,9 +1274,7 @@ archive has no lines.  Its action extracts the member."
     (current-buffer)))
 
 (defun tired--tar-extract (path member)
-  "Write PATH's archive member MEMBER to a new temporary file.
-Return the file name.  Signal a user error when the archive holds no
-such member, or when the member is a directory or a link."
+  "Write PATH's archive member MEMBER to a new temporary file."
   (let ((buffer (tired--tar-archive-buffer path)))
     (unwind-protect
         (with-current-buffer buffer
@@ -1553,50 +1300,35 @@ such member, or when the member is a directory or a link."
       (kill-buffer buffer))))
 
 (defun tired--tar-open-member (section member &optional other-window)
-  "Extract SECTION's archive member MEMBER and visit it.
-OTHER-WINDOW shows the file in another window."
+  "Visit SECTION's extracted MEMBER, in another window with OTHER-WINDOW."
   (let ((file (tired--tar-extract (tired-section-path section) member)))
     (if other-window
         (find-file-other-window file)
       (find-file file))))
 
 (defun tired-file-sections-tar (_path)
-  "Return the members of the current tar buffer as section plists.
-The buffer already holds the file, so the handler ignores PATH.
-Emacs decompresses a `.tar.gz' or a `.tar.zst' archive before this
-call, so one parser serves every suffix.  The handler reads the raw
-bytes, because a tar header holds NUL bytes.  Return nil when the
-buffer holds no tar member."
+  "Return the members of the current tar buffer as section plists."
   (set-buffer-multibyte nil)
   (tired--tar-sections))
 
 (defconst tired--kicad-token-regexp
   "\"\\(?:\\\\\"\\|[^\"]\\)*\"\\||[^|]*|\\|[()]\\|[^()\"|[:space:]]+"
-  "Regexp that matches one token of a KiCad s-expression file.
-The alternatives match a quoted string with its backslash escapes, a
-bar-delimited atom, a parenthesis, and a bare atom.  A scan that
-reads tokens therefore never sees a parenthesis inside a string or a
-bar, and the depth count stays right.")
+  "Regexp that matches one token of a KiCad s-expression file.")
 
 (defun tired--kicad-next-token ()
-  "Move past the next token of the current KiCad buffer and return it.
-Return nil at the end of the buffer."
+  "Move past the next token of the current KiCad buffer and return it."
   (when (re-search-forward tired--kicad-token-regexp nil t)
     (match-string-no-properties 0)))
 
 (defun tired--kicad-unquote (token)
-  "Return the text of the quoted KiCad TOKEN.
-Read the backslash escapes through `read', and return a bare TOKEN as
-it stands."
+  "Return the text of the quoted KiCad TOKEN."
   (declare (pure t) (side-effect-free t))
   (if (not (string-prefix-p "\"" token))
       token
     (condition-case nil (read token) (error (substring token 1 -1)))))
 
 (defun tired--kicad-skip-list ()
-  "Move past the rest of the KiCad list at point.
-Point sits after the head token of the list, so the scan reads to the
-closing parenthesis that balances the list."
+  "Move past the rest of the KiCad list at point."
   (let ((depth 0)
         (done nil))
     (while (and (not done) (tired--kicad-next-token))
@@ -1608,10 +1340,7 @@ closing parenthesis that balances the list."
                  (setq depth (1- depth)))))))))
 
 (defun tired--kicad-plist-set (plist head first value)
-  "Return PLIST of one KiCad symbol with the field HEAD FIRST VALUE added.
-HEAD names the child list and FIRST its first atom, so a property
-needs its name there.  Add the reference, the value, the footprint or
-the library id, and ignore every other field."
+  "Return PLIST of one KiCad symbol with the field HEAD FIRST VALUE added."
   (declare (pure t) (side-effect-free t))
   (let* ((name (and (string= head "property") (tired--kicad-unquote first)))
          (key (cond ((string= head "lib_id") :lib-id)
@@ -1622,12 +1351,7 @@ the library id, and ignore every other field."
     (if key (plist-put plist key (tired--kicad-unquote value)) plist)))
 
 (defun tired--kicad-symbol-plist ()
-  "Read one placed KiCad symbol and return the fields of its row.
-Point sits after the `symbol' token.  Read the atoms at the level of
-the symbol alone, so the properties, the pins and the instance block
-pass.  Return a plist with the keys `:reference', `:value',
-`:footprint', `:lib-id', `:lib-name' and `:line', or nil when the
-symbol names no reference."
+  "Read one placed KiCad symbol and return the fields of its row."
   (let ((line (line-number-at-pos))
         (depth 0)
         (head nil)
@@ -1660,10 +1384,7 @@ symbol names no reference."
       (plist-put plist :line line))))
 
 (defun tired--kicad-symbol-plists ()
-  "Return one plist per placed symbol of the current KiCad buffer.
-Scan the top level of the root list alone, so the library symbol block
-and every other section pass without a read.  Return nil when the
-buffer holds no schematic."
+  "Return one plist per placed symbol of the current KiCad buffer."
   (let ((plists nil)
         (done nil)
         (found nil))
@@ -1686,9 +1407,7 @@ buffer holds no schematic."
     (nreverse plists)))
 
 (defun tired--kicad-component-p (plist)
-  "Return non-nil when the KiCad symbol PLIST holds a real part.
-Drop a symbol whose reference starts with `#' or whose library is a
-`power' library, because such a symbol is not a real part."
+  "Return non-nil when the KiCad symbol PLIST holds a real part."
   (declare (pure t) (side-effect-free t))
   (let ((reference (plist-get plist :reference)))
     (and reference
@@ -1705,13 +1424,7 @@ Drop a symbol whose reference starts with `#' or whose library is a
                          plists)))
 
 (defun tired-file-sections-kicad-sch (_path)
-  "Return the placed symbols of the current KiCad schematic as sections.
-The buffer already holds the file, so the handler ignores PATH.  A
-symbol section stands for one placed unit, so a multi-unit part takes
-one row per unit.  A symbol whose reference starts with `#' or whose
-library sits in `power' stays out, because it is not a real part.
-The label holds the reference, the value and the footprint, and the
-section points at the line of its symbol."
+  "Return the placed symbols of the current KiCad schematic as sections."
   (let ((symbols (seq-filter #'tired--kicad-component-p
                              (tired--kicad-symbol-plists))))
     (when symbols

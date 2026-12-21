@@ -76,24 +76,12 @@
 (declare-function nixos-flake-package-paths "nixos" (ref &optional system))
 
 (defcustom tired-nixos-flake-packages nil
-  "When non-nil, show the package outputs of the flake of a directory.
-The rows appear below the directory listing, after one empty line,
-and only in the buffer of a root directory that holds `flake.nix'.
-Each row reads like a symbolic link to the nix store, and a package
-that fails to evaluate prints no row.  The rows appear after the
-evaluation of the flake ends, because the call rides the idle queue
-of `tired-queue-reprint-delay'."
+  "When non-nil, show the package outputs of the flake of a directory."
   :type 'boolean
   :group 'tired)
 
 (cl-defstruct (tired-nixos--flake (:constructor tired-nixos--flake-create))
-  "The flake outputs of one listed directory.
-DIRECTORY is the absolute name of the root directory.  STAMP is the
-modification time of its `flake.nix' when the job started.  STATUS is
-`pending' while the job waits or `done' when it ends.  PACKAGES maps a
-package name to its store path, or to nil for a package that failed
-to evaluate.  ERROR is the error output of the whole flake, empty
-when the evaluation succeeded."
+  "The flake outputs of one listed directory."
   directory
   stamp
   status
@@ -101,16 +89,10 @@ when the evaluation succeeded."
   error)
 
 (defvar-local tired-nixos--cache nil
-  "Hash table of the flake records of this buffer, keyed by directory.
-`tired-nixos--record' fills one entry per root directory, and the
-buffer holds the store paths that its rows print.")
+  "Hash table of the flake records of this buffer, keyed by directory.")
 
 (defun tired-nixos--stamp (directory)
-  "Return the stamp of the flake in DIRECTORY, or nil.
-The stamp pairs the modification time of `flake.nix' with the one of
-`flake.lock', so an edited flake and a `nix flake update' both drop a
-record.  A directory without `flake.nix' has no stamp, so no record
-of it stays current."
+  "Return the stamp of the flake in DIRECTORY, or nil."
   (declare (side-effect-free t))
   (let ((flake (file-attributes (expand-file-name "flake.nix" directory)))
         (lock (file-attributes (expand-file-name "flake.lock" directory))))
@@ -125,12 +107,7 @@ of it stays current."
   tired-nixos--cache)
 
 (defun tired-nixos--queue (directory stamp)
-  "Queue an idle evaluation of the flake in DIRECTORY under STAMP.
-Return the record that the cache holds until the job ends.  The job
-keeps that same record as its data, so a redraw that runs before the
-evaluation ends reads `pending' and prints no row.  A job that
-already waits for DIRECTORY takes the current buffer as one more
-owner, so one evaluation serves every listing of that directory."
+  "Queue an idle evaluation of the flake in DIRECTORY under STAMP."
   (if-let* ((job (tired--queue-job 'flake directory)))
       (progn
         (tired--queue-adopt job (current-buffer))
@@ -152,10 +129,7 @@ owner, so one evaluation serves every listing of that directory."
       record)))
 
 (defun tired-nixos--record-current-p (directory record stamp)
-  "Return non-nil when the flake of DIRECTORY is current in RECORD.
-STAMP is the stamp of the flake at this redraw.  A `pending' record
-whose job left the queue is stale, because no step will ever fill it,
-so the next redraw starts a new job instead of waiting forever."
+  "Return non-nil when DIRECTORY's flake is current in RECORD at STAMP."
   (declare (side-effect-free t))
   (and record
        (equal (tired-nixos--flake-stamp record) stamp)
@@ -163,10 +137,7 @@ so the next redraw starts a new job instead of waiting forever."
            (tired--queue-job 'flake directory))))
 
 (defun tired-nixos--record (directory)
-  "Return the current flake record of DIRECTORY, queueing a job if needed.
-A record whose stamp still matches costs no call.  An edited
-`flake.nix' or a new `flake.lock' drops the record, so the rows of the
-new flake print and a failure that the edit fixed returns."
+  "Return the current flake record of DIRECTORY, queueing a job if needed."
   (let* ((stamp (tired-nixos--stamp directory))
          (record (gethash directory (tired-nixos--cache-table))))
     (if (tired-nixos--record-current-p directory record stamp)
@@ -175,10 +146,7 @@ new flake print and a failure that the edit fixed returns."
                (tired-nixos--cache-table)))))
 
 (defun tired-nixos--load-nixos-error ()
-  "Load nixos.el when no other load provided it.
-Return nil when it answers `nixos-flake-package-paths', and the
-error string that stops an evaluation otherwise.  A load that
-signals reaches the caller's handler, which stores its message."
+  "Load nixos.el when no other load provided it."
   (unless (fboundp 'nixos-flake-package-paths)
     (require 'nixos nil t))
   (cond
@@ -187,12 +155,7 @@ signals reaches the caller's handler, which stores its message."
    (t "nixos.el is not installed")))
 
 (defun tired-nixos--advance (job)
-  "Evaluate the flake of JOB in one step and store its package outputs.
-A step that signals finishes the job with the error string, so one
-broken flake never stops the shared idle queue.  Binds
-`default-directory' to the flake, so the child process starts in a
-directory that lives: the queue timer runs in whatever buffer the
-user happens to sit in."
+  "Evaluate the flake of JOB in one step and store its package outputs."
   (let ((record (tired--job-data job)))
     (condition-case err
         (let ((failure (tired-nixos--load-nixos-error)))
@@ -213,11 +176,7 @@ user happens to sit in."
        :done))))
 
 (defun tired-nixos--finish (job)
-  "Store the finished record of JOB in the cache of its buffers.
-Every buffer that waited reads the same record object, so a redraw
-after this call prints the rows.  The buffers wait for a repaint.  An
-error output reaches the user as one warning per evaluation, because
-the row alone cannot explain a flake that evaluated to nothing."
+  "Store the finished record of JOB in the cache of its buffers."
   (let ((record (tired--job-data job)))
     (unless (string-empty-p (or (tired-nixos--flake-error record) ""))
       (display-warning
@@ -234,10 +193,7 @@ the row alone cannot explain a flake that evaluated to nothing."
     (tired--queue-mark-dirty (tired--job-owners job))))
 
 (defun tired-nixos--entry (name path)
-  "Return the listing row that shows package NAME with its store PATH.
-The row reads like a symbolic link: LINK carries PATH, so the name
-cell prints the arrow and the shortened target, TYPE leaves the size
-cell empty, and every command reads PATH as the file of the row."
+  "Return the listing row that shows package NAME with its store PATH."
   (declare (side-effect-free t))
   (tired--entry-create
    :name name
@@ -247,10 +203,7 @@ cell empty, and every command reads PATH as the file of the row."
    :mode "lrwxrwxrwx"))
 
 (defun tired-nixos--rows (record)
-  "Return the listing rows that RECORD adds, or nil without a package.
-The first row is nil, which prints one blank line between the
-directory listing and the group.  The packages sort by name, because
-the group stands outside `tired--sort-key'."
+  "Return the listing rows that RECORD adds, or nil without a package."
   (declare (side-effect-free t))
   (let ((packages (tired-nixos--flake-packages record))
         (rows nil))
@@ -267,11 +220,7 @@ the group stands outside `tired--sort-key'."
                                   (tired-entry-name (car b)))))))))
 
 (defun tired-nixos--extra-rows (directory)
-  "Return the rows that the flake of DIRECTORY adds to the listing.
-DIRECTORY is the root of the listing.  The group appears alone in a
-root directory that holds `flake.nix', and it stays out of a filtered
-or narrowed listing, because the rows stand outside the tree that
-those commands change."
+  "Return the rows that the flake of DIRECTORY adds to the listing."
   (when (and tired-nixos-flake-packages
              (null tired--filter)
              (null tired--narrowed)
@@ -281,10 +230,7 @@ those commands change."
         (tired-nixos--rows record)))))
 
 (defun tired-nixos-clear-cache ()
-  "Drop every flake record and queue the evaluations again.
-`tired-clear-caches' calls this, so a manual clear reaches the store
-paths of every listing as it reaches the sizes and the counts.  The
-next redraw of a root directory starts a new job."
+  "Drop every flake record and queue the evaluations again."
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
       (when (derived-mode-p 'tired-mode)

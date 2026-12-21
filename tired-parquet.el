@@ -68,15 +68,10 @@
 (define-error 'tired--thrift-invalid "Invalid Thrift data")
 
 (defconst tired--thrift-depth-limit 64
-  "Nesting depth that `tired--thrift-skip' accepts.
-A crafted file must not exhaust the stack.")
+  "Nesting depth that `tired--thrift-skip' accepts.")
 
 (defconst tired-parquet-footer-limit (* 4 1024 1024)
-  "Largest footer, in bytes, that `tired-parquet-schema' reads.
-A Parquet footer holds the schema and the row group metadata, so a
-file of a few thousand columns keeps a footer well below a megabyte.
-A larger footer returns nil, which bounds the memory that one
-listing row costs.")
+  "Largest footer, in bytes, that `tired-parquet-schema' reads.")
 
 (defconst tired--parquet-physical-types
   ["BOOLEAN" "INT32" "INT64" "INT96" "FLOAT" "DOUBLE" "BYTE_ARRAY"
@@ -92,28 +87,21 @@ listing row costs.")
    "TIME_MILLIS" "TIME_MICROS" "TIMESTAMP_MILLIS" "TIMESTAMP_MICROS"
    "UINT_8" "UINT_16" "UINT_32" "UINT_64" "INT_8" "INT_16" "INT_32"
    "INT_64" "JSON" "BSON" "INTERVAL"]
-  "Names of the `ConvertedType' enum of the Parquet format.
-A new file states its intent in a `LogicalType' union instead, and an
-old one sets this field.")
+  "Names of the `ConvertedType' enum of the Parquet format.")
 
 (defconst tired--parquet-logical-types
   '((1 . STRING) (2 . MAP) (3 . LIST) (4 . ENUM) (5 . DECIMAL) (6 . DATE)
     (7 . TIME) (8 . TIMESTAMP) (10 . INTEGER) (11 . UNKNOWN) (12 . JSON)
     (13 . BSON) (14 . UUID) (15 . FLOAT16))
-  "Names of the members of the `LogicalType' union of the format.
-Field 9 stays out of the union: the format reserves it for an
-INTERVAL type that it never defined, so `INTEGER' sits at 10 and
-every later member one field above its ordinal.")
+  "Names of the members of the `LogicalType' union of the format.")
 
 (cl-defstruct (tired--thrift (:constructor tired--thrift-create))
-  "Reader over a unibyte STRING for the Thrift compact protocol.
-POSITION points at the next byte."
+  "Reader over a unibyte STRING for the Thrift compact protocol."
   string
   (position 0))
 
 (defun tired--thrift-byte (reader)
-  "Return the next byte of READER and advance it.
-Signal `tired--thrift-eof' when no byte remains."
+  "Return the next byte of READER and advance it."
   (let ((position (tired--thrift-position reader)))
     (when (>= position (length (tired--thrift-string reader)))
       (signal 'tired--thrift-eof nil))
@@ -141,9 +129,7 @@ Signal `tired--thrift-eof' when no byte remains."
     (logxor (ash value -1) (- (logand value 1)))))
 
 (defun tired--thrift-skip-bytes (reader count)
-  "Advance READER over COUNT bytes.
-Signal `tired--thrift-eof' when fewer bytes remain and
-`tired--thrift-invalid' for a negative COUNT."
+  "Advance READER over COUNT bytes."
   (when (< count 0)
     (signal 'tired--thrift-invalid nil))
   (let ((end (+ (tired--thrift-position reader) count)))
@@ -166,9 +152,7 @@ Signal `tired--thrift-eof' when fewer bytes remain and
   (decode-coding-string (tired--thrift-binary reader) 'utf-8))
 
 (defun tired--thrift-skip (reader type depth)
-  "Advance READER over one value of compact TYPE.
-DEPTH counts the open containers, and a deep nesting signals an
-invalid struct."
+  "Advance READER over compact TYPE at nesting DEPTH."
   (when (> depth tired--thrift-depth-limit)
     (signal 'tired--thrift-invalid nil))
   (pcase type
@@ -220,10 +204,7 @@ invalid struct."
             (tired--thrift-skip reader type depth)))))))
 
 (defun tired--thrift-field (reader previous)
-  "Return `(FIELD . TYPE)' of the next struct field of READER.
-PREVIOUS is the field id before it, which a short header names as a
-delta.  A nil FIELD ends the struct.  Signal `tired--thrift-eof'
-when the data ends first."
+  "Return `(FIELD . TYPE)' of READER's next struct field after PREVIOUS."
   (let* ((header (tired--thrift-byte reader))
          (type (logand header #x0f))
          (delta (ash header -4)))
@@ -249,11 +230,7 @@ when the data ends first."
      (ash (aref string 3) 24)))
 
 (defun tired--parquet-range (path start end)
-  "Return the bytes of PATH from START to END as a unibyte string.
-Return nil when START is not below END.
-`insert-file-contents-literally' seeks on a local file, so a range
-read costs the bytes that the caller asks for and never the whole
-file."
+  "Return the bytes of PATH from START to END as a unibyte string."
   (declare (side-effect-free t))
   (when (< start end)
     (with-temp-buffer
@@ -262,10 +239,7 @@ file."
       (buffer-string))))
 
 (defun tired--parquet-footer-range (path)
-  "Return the `(START . END)' byte range of the footer of PATH.
-Read the eight byte tail alone, and return nil when it carries no
-`PAR1' magic, when it names a footer that reaches past the data, or
-when the file is too small to hold a Parquet tail."
+  "Return the `(START . END)' byte range of the footer of PATH."
   (declare (side-effect-free t))
   (let* ((size (file-attribute-size (file-attributes path)))
          (tail (and size (>= size 12)
@@ -280,9 +254,7 @@ when the file is too small to hold a Parquet tail."
       (cons (- size 8 length) (- size 8)))))
 
 (defun tired--parquet-count (string)
-  "Return the row count of the Thrift `FileMetaData' in STRING, or nil.
-Skip the schema and stop at field 3, so the row groups stay unread.
-Signal `tired--thrift-eof' when STRING ends before the count."
+  "Return the row count of the Thrift `FileMetaData' in STRING, or nil."
   (declare (pure t) (side-effect-free t))
   (let ((reader (tired--thrift-create :string string))
         (previous 0)
@@ -302,9 +274,7 @@ Signal `tired--thrift-eof' when STRING ends before the count."
     result))
 
 (defun tired--parquet-logical (reader)
-  "Return the `LogicalType' union at READER as a symbol.
-Read the tag of the union alone and skip its payload, so a name
-such as `STRING' or `TIMESTAMP' remains."
+  "Return the `LogicalType' union at READER as a symbol."
   (let ((previous 0)
         (done nil)
         tag)
@@ -318,10 +288,7 @@ such as `STRING' or `TIMESTAMP' remains."
     (cdr (assq tag tired--parquet-logical-types))))
 
 (defun tired--parquet-schema-element (reader)
-  "Return the `SchemaElement' struct at READER as a plist.
-The keys are `:name', `:physical', `:type-length', `:repetition',
-`:children', `:converted', `:scale', `:precision', `:field-id' and
-`:logical'.  Signal `tired--thrift-eof' when the data ends first."
+  "Return the `SchemaElement' struct at READER as a plist."
   (let ((previous 0)
         (done nil)
         name physical type-length repetition children converted scale
@@ -374,10 +341,7 @@ The keys are `:name', `:physical', `:type-length', `:repetition',
       (nreverse elements))))
 
 (defun tired--parquet-layout (elements)
-  "Return ELEMENTS with a `:depth' that the schema tree decides.
-ELEMENTS arrive in preorder, so a stack of the children that remain
-gives each one its depth: the root sits at zero and a top-level
-field at one."
+  "Return ELEMENTS with a `:depth' that the schema tree decides."
   (declare (pure t) (side-effect-free t))
   (let ((remaining nil)
         (first t)
@@ -399,11 +363,7 @@ field at one."
     (nreverse result)))
 
 (defun tired--parquet-metadata (string)
-  "Return the `FileMetaData' of the Thrift footer in STRING as a plist.
-The keys are `:version', `:rows', `:row-groups' and `:schema', a list
-of field plists from `tired--parquet-schema-element' that carries
-`:depth'.  Signal `tired--thrift-eof' when STRING ends before the
-metadata does and `tired--thrift-invalid' for a foreign encoding."
+  "Return the `FileMetaData' of the Thrift footer in STRING as a plist."
   (declare (side-effect-free t))
   (let ((reader (tired--thrift-create :string string))
         (previous 0)
@@ -437,12 +397,7 @@ metadata does and `tired--thrift-invalid' for a foreign encoding."
           :schema (and schema (tired--parquet-layout schema)))))
 
 (defun tired-parquet-schema (path)
-  "Return the footer metadata of the Parquet file at PATH, or nil.
-The value is the plist of `tired--parquet-metadata'.  Read the eight
-byte tail and the footer alone, so no data page enters memory.
-Return nil when PATH carries no Parquet tail, when its footer does
-not parse, when its footer passes `tired-parquet-footer-limit' or
-when PATH is gone."
+  "Return the footer metadata of the Parquet file at PATH, or nil."
   (declare (side-effect-free t))
   (when-let* ((range (tired--parquet-footer-range path))
               (start (car range))

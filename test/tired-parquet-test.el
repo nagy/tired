@@ -85,9 +85,7 @@
                                       :schema))))))
 
 (ert-deftest tired-parquet-schema-leaves-the-row-groups-alone ()
-  "The count of row groups comes from the list header alone.
-A footer that stops at that header parses, so the reader never walks
-the row groups behind it."
+  "The count of row groups comes from the list header alone."
   (tired-test--with-fixture
     (tired-test--write-bytes
       "a.parquet"

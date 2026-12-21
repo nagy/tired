@@ -685,9 +685,7 @@
                        ("id INTEGER" . nil)))))))
 
 (ert-deftest tired-sqlite-column-labels-take-a-face-per-token ()
-  "A SQLite column label paints its name, its type and its constraints.
-A column without a type prints its name alone, and the section cell
-mirrors each face into `font-lock-face'."
+  "A SQLite column label paints its name, its type and its constraints."
   (let* ((label (tired--sqlite-column-label
                  '("0" "id" "INTEGER" 1 nil 1)))
          (bare (tired--sqlite-column-label '("0" "total" "" 0 nil 0))))
@@ -940,8 +938,7 @@ mirrors each face into `font-lock-face'."
         (should (equal (funcall labels) '("class Config" "def prop")))))))
 
 (ert-deftest tired-python-depth-reaches-a-redraw ()
-  "A depth change drops the nested rows of a printed listing.
-The redraw passes no force, so the cache key alone decides."
+  "A depth change drops the nested rows of a printed listing."
   (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'python t)))
   (tired-test--with-fixture
     (tired-test--write "demo.py"
@@ -1286,8 +1283,7 @@ The redraw passes no force, so the cache key alone decides."
       (should (equal '(1 2 3 4) (mapcar #'tired-section-line sections))))))
 
 (ert-deftest tired-parquet-sections-hide-the-list-group ()
-  "A LIST field shows its element alone, one level under the field.
-A MAP field does the same for its key and its value."
+  "A LIST field shows its element alone, one level under the field."
   (tired-test--with-fixture
     (tired-test--parquet-write
      "a.parquet"

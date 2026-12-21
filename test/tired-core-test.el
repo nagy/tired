@@ -81,10 +81,7 @@
       (should (equal (nth 1 (nth 0 seen)) '(display-buffer-same-window))))))
 
 (ert-deftest tired-other-window-splits-as-dired-does ()
-  "`tired-other-window' obeys the split thresholds.
-`switch-to-buffer-other-window' reads `pop-up-windows', the
-`split-height-threshold' and the `split-width-threshold', so the
-listing opens beside the current buffer and not on a new frame."
+  "`tired-other-window' obeys the split thresholds."
   (tired-test--with-fixture
     (let (shown)
       (cl-letf (((symbol-function 'switch-to-buffer-other-window)
@@ -93,10 +90,7 @@ listing opens beside the current buffer and not on a new frame."
       (should (equal shown (list (tired-noselect root)))))))
 
 (ert-deftest tired-wrap-a-bare-action-function-in-a-list ()
-  "A bare function symbol reaches `display-buffer' as a list.
-`display-buffer' reads a value that is not a cons cell as a request
-for another window, so a bare symbol would drop the action and add
-`inhibit-same-window'."
+  "A bare function symbol reaches `display-buffer' as a list."
   (tired-test--with-fixture
     (let ((seen nil)
           (tired-display-buffer-action 'display-buffer-same-window))
@@ -123,9 +117,7 @@ for another window, so a bare symbol would drop the action and add
       (should (consp seen)))))
 
 (ert-deftest tired-core-options-are-user-options ()
-  "Every option of the listing reaches Custom with a default and a doc.
-The predicate reads the default, so a fresh Emacs starts from the
-documented value."
+  "Every option of the listing reaches Custom with a default and a doc."
   (dolist (case (list (list 'tired-display-buffer-action #'consp)
                       (list 'tired-expand-all-if-fits #'identity)
                       (list 'tired-auto-revert-remote #'null)
@@ -166,11 +158,7 @@ documented value."
       (tired-find-file-mode -1))))
 
 (ert-deftest tired-autoload-cookies-stay-in-a-loading-entry-point ()
-  "`tired.el' and `tired-evil.el' carry every `;;;###autoload' cookie.
-A cookie in `tired-core' generates an autoload that loads that file
-alone.  A `package.el' user then runs `tired' from the core, and the
-default `tired-file-handlers' names a void section handler.
-`tired-evil' may keep its cookie, because the file requires `tired'."
+  "`tired.el' and `tired-evil.el' carry every `;;;###autoload' cookie."
   (let* ((entry (locate-library "tired"))
          (directory (file-name-directory entry))
          (files (directory-files directory t "\\`tired.*\\.el\\'"))
@@ -287,12 +275,7 @@ default `tired-file-handlers' names a void section handler.
                    '("sub" "beta.txt" "link" "alpha.txt" ".hidden")))))
 
 (ert-deftest tired--sort-rows-keeps-the-row-rule ()
-  "The key string orders one level as the documented rule does.
-Every combination of `tired-group-directories', `tired--sort-flip'
-and `tired--sort-key' orders the same level the same way, so the
-rank string changes the speed of the sort and never the order that
-the listing shows.  The level carries repeated values, a nil value
-and both directories and files."
+  "The key string orders one level as the documented rule does."
   (let ((state 7))
     (cl-labels ((next ()
                   (setq state (% (+ (* state 1103515245) 12345)
@@ -431,10 +414,7 @@ and both directories and files."
     (should (equal (car (tired-test--names)) "sub"))))
 
 (ert-deftest tired-name-sort-groups-files-by-extension ()
-  "`tired-sort-by-extension' groups files by extension, then by name.
-A name without an extension leads the file group, a dotfile counts
-as extensionless, and an upper-case extension joins its lower-case
-twin.  The option nil keeps the plain name order."
+  "`tired-sort-by-extension' groups files by extension, then by name."
   (tired-test--with-fixture
     (tired-test--write "notes.org" "* a\n")
     (tired-test--write "alpha.TXT" "x")
@@ -449,9 +429,7 @@ twin.  The option nil keeps the plain name order."
                        "beta.txt" "link" "notes.org"))))))
 
 (ert-deftest tired-name-sort-keeps-a-collapsed-chain-in-its-group ()
-  "The name key reads the directory, so a leaf extension moves no row.
-The chain row stays in the directory group and keeps the name place
-of its directory, because the leaf name must not regroup it."
+  "The name key reads the directory, so a leaf extension moves no row."
   (tired-test--with-fixture
     (let ((chain (expand-file-name "chain/a" root)))
       (make-directory chain t)
@@ -462,8 +440,7 @@ of its directory, because the leaf name must not regroup it."
                    '("chain/a/leaf.zzz" "sub")))))
 
 (ert-deftest tired-sort-by-modified-follows-a-collapsed-leaf ()
-  "A collapsed row sorts by the time that its row prints.
-The top directory takes the opposite time, so the leaf decides."
+  "A collapsed row sorts by the time that its row prints."
   (tired-test--with-fixture
     (let ((base 1600000000))
       (dolist (spec '(("chain-old" 9000 100) ("chain-new" 0 700)))
@@ -483,9 +460,7 @@ The top directory takes the opposite time, so the leaf decides."
                    '("chain-old/a/b/leaf.txt" "chain-new/a/b/leaf.txt")))))
 
 (ert-deftest tired-sort-by-size-follows-the-printed-directory-total ()
-  "A directory sorts by the total that its size cell shows.
-Both temporary directories hold one entry, so a sort on the raw
-inode size ties and falls back to the name, which puts `big' first."
+  "A directory sorts by the total that its size cell shows."
   (tired-test--with-fixture
     (let ((small (expand-file-name "small" root))
           (big (expand-file-name "big" root)))
@@ -507,9 +482,7 @@ inode size ties and falls back to the name, which puts `big' first."
                    (seq-position names "big")))))))
 
 (ert-deftest tired-group-directories-nil-interleaves-directories ()
-  "With `tired-group-directories' nil, one order holds every row.
-The option nil lets a file sit between two directories, the way
-`dired' sorts by time."
+  "With `tired-group-directories' nil, one order holds every row."
   (tired-test--with-fixture
     (let ((base 1600000000))
       (dolist (spec '(("alpha.txt" 30) (".hidden" 10)
@@ -565,9 +538,7 @@ The option nil lets a file sit between two directories, the way
                (tired-test--header-string))))))
 
 (ert-deftest tired-header-indicator-follows-the-emacs-options ()
-  "A user setting of the tabulated-list indicators reaches the header.
-The two options are the ones that `tabulated-list-mode' itself reads
-for its own header line."
+  "A user setting of the tabulated-list indicators reaches the header."
   (tired-test--with-fixture
     (let ((tabulated-list-gui-sort-indicator-asc ?A)
           (tabulated-list-gui-sort-indicator-desc ?D))
@@ -606,9 +577,7 @@ for its own header line."
                (nth 1 (aref tabulated-list-format 0))))))
 
 (ert-deftest tired-printed-row-fits-the-window ()
-  "The printed rows stay inside the width the name column was sized for.
-The column widths and the pad spaces together must not pass the
-window, or the last column loses its digits on the right edge."
+  "The printed rows stay inside the width the name column was sized for."
   (tired-test--with-fixture
     (with-temp-file (expand-file-name (make-string 80 ?x)) (insert "x"))
     (tired root)
@@ -636,9 +605,7 @@ window, or the last column loses its digits on the right edge."
                    (nth 1 (aref tabulated-list-format 0))))))))
 
 (ert-deftest tired-window-size-change-skips-an-unchanged-width ()
-  "A size hook call with the same width redraws nothing.
-The hook also runs when the echo area grows, and that growth leaves
-the width of the listing untouched."
+  "A size hook call with the same width redraws nothing."
   (tired-test--with-fixture
     (tired root)
     (tired-test--goto "beta.txt")
@@ -648,9 +615,7 @@ the width of the listing untouched."
     (should (equal "beta.txt" (tired-entry-name (tired--row-at-point))))))
 
 (ert-deftest tired-name-column-keeps-the-window-that-shows-the-listing ()
-  "A redraw sizes the column from the window that renders the listing.
-The selected window can show another buffer in another frame, and its
-width would restyle the columns of a buffer that it never draws."
+  "A redraw sizes the column from the window that renders the listing."
   (tired-test--with-fixture
     (with-temp-file (expand-file-name (make-string 60 ?w)) (insert "x"))
     (tired root)
@@ -675,9 +640,7 @@ width would restyle the columns of a buffer that it never draws."
           (kill-buffer " *tired-test-other*"))))))
 
 (ert-deftest tired-window-size-change-ignores-a-window-without-the-listing ()
-  "A size event from a window that does not decide the width repaints nothing.
-Another window of another size keeps the column that the pinned window
-asked for."
+  "A size event from a window that does not decide the width repaints nothing."
   (tired-test--with-fixture
     (with-temp-file (expand-file-name (make-string 60 ?w)) (insert "x"))
     (tired root)
@@ -701,10 +664,7 @@ asked for."
           (kill-buffer " *tired-test-other*"))))))
 
 (ert-deftest tired-size-redraw-reuses-the-pinned-window ()
-  "The idle size pass keeps the window that rendered the listing.
-The pass once read `get-buffer-window' with ALL-FRAMES set, so it took
-an arbitrary window from any frame, and the column then followed the
-width of that window."
+  "The idle size pass keeps the window that rendered the listing."
   (tired-test--with-fixture
     (tired root)
     (let ((listing (selected-window))
@@ -788,9 +748,7 @@ width of that window."
       (should (equal (tired-test--names) '("beta.txt"))))))
 
 (ert-deftest tired-filter-command-waits-for-the-delay ()
-  "A keystroke schedules one redraw instead of applying it.
-A second keystroke replaces the pending redraw, so a typed word
-costs one redraw and not one per character."
+  "A keystroke schedules one redraw instead of applying it."
   (tired-test--with-fixture
     (tired root)
     (let ((tired-filter-delay 30))
@@ -957,8 +915,7 @@ costs one redraw and not one per character."
     (should-error (tired-select-extension) :type 'user-error)))
 
 (ert-deftest tired-copy-name-alternates-between-name-and-path ()
-  "One call copies the names, the next copies the full paths.
-The home directory of a path takes its abbreviation."
+  "One call copies the names, the next copies the full paths."
   (tired-test--with-fixture
     (let ((directory-abbrev-alist
            (list (cons (concat "\\`" (regexp-quote root)) "~/"))))
@@ -1277,9 +1234,7 @@ The home directory of a path takes its abbreviation."
     (should-not (member "beta.txt" (tired-test--names)))))
 
 (ert-deftest tired-refresh-keeps-a-collapsed-selection ()
-  "A selected collapsed leaf survives a refresh.
-No table holds the levels of a collapsed chain, so the prune reads
-the displayed rows for a path that its parent table misses."
+  "A selected collapsed leaf survives a refresh."
   (tired-test--with-fixture
     (make-directory (expand-file-name "chain/a/b" root) t)
     (with-temp-file (expand-file-name "chain/a/b/file.txt" root)
@@ -1351,10 +1306,7 @@ the displayed rows for a path that its parent table misses."
                    (expand-file-name "chain/a/b/file.el" root)))))
 
 (ert-deftest tired-refresh-survives-a-vanished-directory ()
-  "A shown directory that left the disk leaves an empty listing.
-An external move takes the whole directory away, and the
-`tired--auto-revert-now' timer must print no error then.  A later
-refresh of the directory that came back fills the rows again."
+  "A shown directory that left the disk leaves an empty listing."
   (tired-test--with-fixture
     (let* ((buffer (tired root))
            (moved (concat (directory-file-name root) "-moved")))
@@ -1377,9 +1329,7 @@ refresh of the directory that came back fills the rows again."
       (kill-buffer buffer))))
 
 (ert-deftest tired-refresh-keeps-an-unchanged-listing ()
-  "A refresh of a directory that did not change prints no row again.
-The read still runs, because a write to a file inside the directory
-leaves the stamp of the directory alone."
+  "A refresh of a directory that did not change prints no row again."
   (tired-test--with-fixture
     (tired root)
     (let ((prints 0)
@@ -1399,9 +1349,7 @@ leaves the stamp of the directory alone."
       (should (= 1 reads)))))
 
 (ert-deftest tired-refresh-carries-a-written-file-size ()
-  "A write to an existing file reaches its row on a refresh.
-The write changes no stamp of the directory that holds the file, so
-a refresh that trusts the stamps alone keeps the old size."
+  "A write to an existing file reaches its row on a refresh."
   (tired-test--with-fixture
     (tired-test--write "log.txt" "")
     (tired root)
@@ -1475,19 +1423,14 @@ a refresh that trusts the stamps alone keeps the old size."
     (should tired--sort-flip)))
 
 (ert-deftest tired-noselect-leaves-point-on-the-first-row ()
-  "A command that opens a listing puts point on its first row.
-An empty buffer stands at its end as well as at its start, so the
-first print must not read that position as one below the last row."
+  "A command that opens a listing puts point on its first row."
   (tired-test--with-fixture
     (tired root)
     (should (tired-entry-p (tired--row-at-point)))
     (should (= 1 (line-number-at-pos)))))
 
 (ert-deftest tired-refresh-keeps-a-point-below-the-last-row ()
-  "A change on the disk never moves point to the first line.
-The printer closes the listing with an empty line, and a line motion
-stops there.  That line holds no row, so the print has no entry id to
-remember, and it would move point to the first line."
+  "A change on the disk never moves point to the first line."
   (tired-test--with-fixture
     (tired root)
     (tired-goto-last-entry)
@@ -1499,9 +1442,7 @@ remember, and it would move point to the first line."
     (should (eobp))))
 
 (ert-deftest tired-refresh-holds-a-point-below-a-shortened-listing ()
-  "A refresh keeps a point below the last row on the last line.
-It never climbs to the first line, even when a removal takes the
-last row away."
+  "A refresh keeps a point below the last row on the last line."
   (tired-test--with-fixture
     (tired root)
     (tired-goto-last-entry)
@@ -1513,10 +1454,7 @@ last row away."
     (should (eobp))))
 
 (ert-deftest tired-refresh-leaves-a-point-below-a-grown-listing ()
-  "A listing that gained rows keeps point below the last row.
-Point named no row, so a redraw leaves it on no row: it never lands
-on a row that arrived under the cursor, which a later command would
-act on."
+  "A listing that gained rows keeps point below the last row."
   (tired-test--with-fixture
     (tired root)
     (goto-char (point-max))
@@ -1527,9 +1465,7 @@ act on."
     (should (eobp))))
 
 (ert-deftest tired-redraw-keeps-a-mark-below-the-last-row ()
-  "A redraw keeps a mark that stood below the last row.
-The mark carries no row id either, so the erase would otherwise
-leave it on the first line and flip the region."
+  "A redraw keeps a mark that stood below the last row."
   (tired-test--with-fixture
     (tired root)
     (tired-test--goto "alpha.txt")
@@ -1539,9 +1475,7 @@ leave it on the first line and flip the region."
     (should (equal "alpha.txt" (tired-entry-name (tired--row-at-point))))))
 
 (ert-deftest tired-redraw-keeps-a-window-point-below-the-last-row ()
-  "A redraw of a background window holds a point that names no row.
-The view of that window records that point stood below the last row,
-so a reprint puts point back there instead of on the first line."
+  "A redraw of a background window holds a point that names no row."
   (tired-test--with-fixture
     (tired root)
     (let* ((listing (selected-window))
@@ -1573,8 +1507,7 @@ so a reprint puts point back there instead of on the first line."
                              (tired--name-cell (tired-test--entry "sub"))))))
 
 (ert-deftest tired-name-cell-shows-a-shorthand-target ()
-  "`tired-shorthand-rules' shortens the target text of a symbolic link.
-The first rule that matches wins, and the rest of the target stays."
+  "`tired-shorthand-rules' shortens the target text of a symbolic link."
   (tired-test--with-fixture
     (tired root)
     (let ((tired-shorthand-rules '(("\\`alpha" . "@a/"))))
@@ -1587,9 +1520,7 @@ The first rule that matches wins, and the rest of the target stays."
                             (tired--name-cell (tired-test--entry "link"))))))
 
 (ert-deftest tired-shorten-path-applies-the-first-matching-rule ()
-  "`tired-shorten-path' applies the first matching rule alone.
-A list with no match and a nil list return the path unchanged, and
-the symlink helper delegates to the public function."
+  "`tired-shorten-path' applies the first matching rule alone."
   (let ((tired-shorthand-rules '(("\\`/nix/store/" . "store/")
                                  ("\\`/nix/store" . "second/"))))
     (should (equal (tired-shorten-path "/nix/store/abc-source/x")
@@ -1602,9 +1533,7 @@ the symlink helper delegates to the public function."
     (should (equal (tired-shorten-path "/a/b") "/a/b"))))
 
 (ert-deftest tired-mode-map-offers-a-menu ()
-  "The mode map holds a Tired menu bar entry.
-The menu names the file commands that a reader cannot find from the
-key map alone."
+  "The mode map holds a Tired menu bar entry."
   (let ((menu (lookup-key tired-mode-map [menu-bar tired])))
     (should (keymapp menu))
     (should (equal (cadr menu) "Tired"))
@@ -1614,11 +1543,7 @@ key map alone."
                       (cdr menu)))))
 
 (ert-deftest tired-commands-take-no-printable-key ()
-  "A command that changes the disk takes `M-x', the menu or a keysym.
-The mode map holds no printable key for a command that renames,
-deletes or toggles a tree, so a stray key cannot reach one.  The
-commands that the menu names keep that entry alone, and
-`tired-undo' and `tired-redo' take their keysyms alone."
+  "A command that changes the disk takes `M-x', the menu or a keysym."
   (dolist (case '((tired-clear-caches . none)
                   (tired-compute-sizes . none)
                   (tired-project . none)
@@ -1822,9 +1747,7 @@ commands that the menu names keep that entry alone, and
                         (tired--entry-create :name "n" :type 'file))))))
 
 (ert-deftest tired-mode-column-aligns-right-in-the-short-form ()
-  "The short form takes four places and aligns right.
-The fourth digit of a set-user-ID file stays inside the column, so
-the last digit of `4755' lines up with `755'."
+  "The short form takes four places and aligns right."
   (let ((tired-short-mode t))
     (let ((column (aref (tired--format 20) 4)))
       (should (= 4 (nth 1 column)))
@@ -1861,9 +1784,7 @@ the last digit of `4755' lines up with `755'."
                    (tired--size-cell (tired-test--entry "alpha.txt"))))))
 
 (ert-deftest tired-size-cell-stays-empty-for-a-symbolic-link ()
-  "A symlink shows no size, because its byte count is the target text.
-The file system reports the length of the target string, so the column
-would state a number that reads like the size of the target."
+  "A symlink shows no size, because its byte count is the target text."
   (tired-test--with-fixture
     (tired root)
     (should (equal "" (tired--size-cell (tired-test--entry "link"))))
@@ -1897,9 +1818,7 @@ would state a number that reads like the size of the target."
                  'size (tired--path-key (expand-file-name "sub" root))))))))
 
 (ert-deftest tired--size-excluded-p-matches-the-absolute-name ()
-  "An exclude rule matches the absolute name with and without a slash.
-A rule that ends in a slash covers a whole subtree, and a rule that
-ends in a string-end anchor covers one directory alone."
+  "An exclude rule matches the absolute name with and without a slash."
   (let ((tired-directory-size-exclude '("/mnt/store/" "/tmp/one\\'")))
     (should (tired--size-excluded-p "/mnt/store"))
     (should (tired--size-excluded-p "/mnt/store/"))
@@ -1910,9 +1829,7 @@ ends in a string-end anchor covers one directory alone."
     (should-not (tired--size-excluded-p nil))))
 
 (ert-deftest tired-size-cell-skips-an-excluded-directory ()
-  "An excluded directory shows no total, takes no walk and adds no byte.
-The walk of a parent directory leaves the whole subtree out of its
-sum, so a mounted directory costs nothing even from above."
+  "An excluded directory shows no total, takes no walk and adds no byte."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-exclude
@@ -1930,8 +1847,7 @@ sum, so a mounted directory costs nothing even from above."
       (should (equal 44 (tired--directory-total root))))))
 
 (ert-deftest tired-excluded-directory-counts-as-non-empty ()
-  "An excluded directory keeps the directory face and adds no byte.
-No walk reads it, so the empty-directory mark cannot know its size."
+  "An excluded directory keeps the directory face and adds no byte."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-exclude
@@ -2019,9 +1935,7 @@ No walk reads it, so the empty-directory mark cannot know its size."
         (should (= 0 calls))))))
 
 (ert-deftest tired-refresh-rewalks-a-young-size-total ()
-  "A refresh recomputes a young total, and a plain redraw reuses it.
-The refresh reads the disk, so a total that `tired-size-cache-ttl'
-still covers can hide a file that arrived after its walk."
+  "A refresh recomputes a young total, and a plain redraw reuses it."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (reads 0)
@@ -2048,9 +1962,7 @@ still covers can hide a file that arrived after its walk."
   (should (default-value 'tired-directory-size-walk)))
 
 (ert-deftest tired-size-walk-off-queues-no-walk ()
-  "A nil `tired-directory-size-walk' queues no walk and reads no directory.
-The size cell stays empty, the empty-directory mark stays plain and
-no directory reaches a byte total."
+  "A nil `tired-directory-size-walk' queues no walk and reads no directory."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-walk nil)
@@ -2075,9 +1987,7 @@ no directory reaches a byte total."
       (should-not (tired-test--queued-jobs 'size)))))
 
 (ert-deftest tired-size-walk-off-after-setq-keeps-a-cached-total ()
-  "A plain binding keeps a total that a walk computed before it.
-No setter runs, so the memo table still serves the size cell, and a
-refresh queues no new walk while the option holds."
+  "A plain binding keeps a total that a walk computed before it."
   (tired-test--with-fixture
     (let ((tired-directory-size t))
       (tired root)
@@ -2092,9 +2002,7 @@ refresh queues no new walk while the option holds."
                         (expand-file-name "sub" root)))))))
 
 (ert-deftest tired-size-walk-setter-empties-the-cache ()
-  "Turning `tired-directory-size-walk' off empties the walk caches.
-The setter drops every total and every child count, and it redraws
-every Tired buffer, so the printed size cell empties at once."
+  "Turning `tired-directory-size-walk' off empties the walk caches."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (original (default-value 'tired-directory-size-walk)))
@@ -2124,8 +2032,7 @@ every Tired buffer, so the printed size cell empties at once."
         (set-default 'tired-directory-size-walk original)))))
 
 (ert-deftest tired-size-walk-setter-drops-and-restarts-walks ()
-  "The Custom setter drops the queued walks and queues a shown listing.
-A `setopt' therefore takes effect without a refresh."
+  "The Custom setter drops the queued walks and queues a shown listing."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (original (default-value 'tired-directory-size-walk)))
@@ -2140,8 +2047,7 @@ A `setopt' therefore takes effect without a refresh."
         (set-default 'tired-directory-size-walk original)))))
 
 (ert-deftest tired-size-walk-setter-defers-a-hidden-listing ()
-  "A hidden listing keeps its deferred state across a disable and enable.
-Its next display then starts the walk that the option asks for."
+  "A hidden listing keeps its deferred state across a disable and enable."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (original (default-value 'tired-directory-size-walk)))
@@ -2165,9 +2071,7 @@ Its next display then starts the walk that the option asks for."
         (set-default 'tired-directory-size-walk original)))))
 
 (ert-deftest tired-compute-sizes-fills-the-cache-with-the-walk-off ()
-  "A manual walk reads the shown directories while the option is nil.
-The walk stores the totals that the option stops Tired from
-computing, so the column keeps them after the idle pass."
+  "A manual walk reads the shown directories while the option is nil."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-walk nil))
@@ -2185,9 +2089,7 @@ computing, so the column keeps them after the idle pass."
       (should-not (tired-test--queued-jobs 'size)))))
 
 (ert-deftest tired-compute-sizes-keeps-its-total-across-a-refresh ()
-  "A refresh reads the total that the manual walk stored.
-The option stays nil, so the refresh queues no new walk, and the
-young total serves the size cell."
+  "A refresh reads the total that the manual walk stored."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-walk nil))
@@ -2227,9 +2129,7 @@ young total serves the size cell."
                      (tired--size-cell (tired-test--entry "sub")))))))
 
 (ert-deftest tired-compute-sizes-queues-for-a-hidden-listing ()
-  "A hidden listing takes the walk that the command asks for.
-The walk leaves `tired--size-deferred' set, so the display that
-follows reprints the buffer and the total reaches the printed row."
+  "A hidden listing takes the walk that the command asks for."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-walk nil))
@@ -2447,10 +2347,7 @@ follows reprints the buffer and the total reaches the printed row."
                      (list (tired--path-in-directory directory "~")))))))
 
 (ert-deftest tired--size-walk-batches-a-large-directory ()
-  "A directory above the single-read limit reads one batch per step.
-The batch takes `tired--size-walk-batch' names, so no step holds the
-interpreter for a whole directory, and the step that reads the names
-of such a directory examines none of them."
+  "A directory above the single-read limit reads one batch per step."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired--size-walk-single-read-limit 1)
@@ -2485,10 +2382,7 @@ of such a directory examines none of them."
         (should (equal 9 (tired--directory-total sub)))))))
 
 (ert-deftest tired--size-walk-batch-stops-at-the-clock ()
-  "A batch on a slow medium stops at its clock, not at its name count.
-Every attribute read counts against the clock, so a batch of 100 names
-of a disk that answers each call in 3 ms ends after two names instead
-of holding a keystroke for 300 ms."
+  "A batch on a slow medium stops at its clock, not at its name count."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired--size-walk-single-read-limit 1)
@@ -2575,9 +2469,7 @@ of holding a keystroke for 300 ms."
                      tired--size-cache-rules)))))
 
 (ert-deftest tired-refresh-walks-no-persistent-directory ()
-  "A refresh reads no subtree under a rule and keeps its total.
-The rule says that the content never changes, so a total that it
-holds outlives a refresh and a change inside the subtree."
+  "A refresh reads no subtree under a rule and keeps its total."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-persistent-directories
@@ -2630,9 +2522,7 @@ holds outlives a refresh and a change inside the subtree."
     (should (= 0 (hash-table-count tired--elements-cache-permanent)))))
 
 (ert-deftest tired-size-walk-waits-for-a-window ()
-  "A listing that no window shows queues no directory size walk.
-Batch Emacs runs no display, so the gate stub keeps the listing
-hidden."
+  "A listing that no window shows queues no directory size walk."
   (tired-test--with-fixture
     (tired-test--with-deferred-sizes
       (let ((tired-directory-size t))
@@ -2668,11 +2558,7 @@ hidden."
         (should (= 0 reads))))))
 
 (ert-deftest tired--size-ancestor-p-stops-at-the-filesystem-root ()
-  "A row of the root listing asks about no ancestor and returns.
-The parent of the root is the root, so a walk that stopped only when
-it left the listed directory would never end.  KEY names a directory
-row, DIRECTORIES holds the rows of the listing, and the root is never
-one of them."
+  "A row of the root listing asks about no ancestor and returns."
   (let ((tired--directory "/")
         (directories (make-hash-table :test #'equal)))
     (should-not (tired--size-ancestor-p "/usr" directories))
@@ -2704,9 +2590,7 @@ one of them."
                           (expand-file-name "sub" root))))))))
 
 (ert-deftest tired-reload-keeps-another-listings-size-walk ()
-  "A reload in one listing keeps the queued walk of another tree.
-The walk of a directory that the other listing shows stays queued,
-and the listing still receives its total and its repaint."
+  "A reload in one listing keeps the queued walk of another tree."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-budget nil))
@@ -2730,9 +2614,7 @@ and the listing still receives its total and its repaint."
           (should-not (memq buffer-b tired--queue-dirty)))))))
 
 (ert-deftest tired-reload-keeps-a-shared-size-walk-owner ()
-  "A reload that shares a walk keeps the other owner and its repaint.
-The refresh requeues the walk under its own force and carries the
-owners of the walk that it replaced, so no listing loses the total."
+  "A reload that shares a walk keeps the other owner and its repaint."
   (tired-test--with-fixture
     (let ((tired-directory-size t)
           (tired-directory-size-budget nil))
@@ -2842,9 +2724,7 @@ owners of the walk that it replaced, so no listing loses the total."
                         (expand-file-name "sub" root)))))))
 
 (defmacro tired-test--with-fake-clock (&rest body)
-  "Run BODY with a clock that moves 0.1 second on every read.
-`tired--queue-run' reads the clock before and after a step, so one
-step costs 0.1 seconds and a test of a budget needs no sleep."
+  "Run BODY with a clock that moves 0.1 second on every read."
   (declare (indent 0) (debug t))
   `(let ((now 0.0))
      (cl-letf (((symbol-function 'float-time)
@@ -2973,9 +2853,7 @@ step costs 0.1 seconds and a test of a budget needs no sleep."
                         (expand-file-name "sub" root)))))))
 
 (ert-deftest tired--queue-schedule-arms-no-idle-timer ()
-  "The queue arms a normal timer, never an idle one.
-A ripe idle timer stops the read loop before the wait that reads
-subprocess output, so a walk would starve every process."
+  "The queue arms a normal timer, never an idle one."
   (let ((tired--queue-timer nil))
     (cl-letf (((symbol-function 'run-with-idle-timer)
                (lambda (&rest _) (error "Idle timer armed")))
@@ -3091,8 +2969,7 @@ subprocess output, so a walk would starve every process."
           (should (tired-test--queued-jobs 'elements)))))))
 
 (ert-deftest tired-window-buffer-changed-schedules-the-size-walk ()
-  "A window that starts to show the listing schedules the deferred walk.
-Batch Emacs runs no display, so the test calls the hook itself."
+  "A window that starts to show the listing schedules the deferred walk."
   (tired-test--with-fixture
     (tired-test--with-deferred-sizes
       (let ((tired-directory-size t))
@@ -3143,8 +3020,7 @@ Batch Emacs runs no display, so the test calls the hook itself."
     (should (equal (tired--ignored-regexp) (tired--ignored-regexp)))))
 
 (ert-deftest tired-name-cell-marks-an-empty-directory ()
-  "A directory whose subtree holds no byte takes `dired-ignored'.
-The slash follows the name, so the row dims as one run."
+  "A directory whose subtree holds no byte takes `dired-ignored'."
   (tired-test--with-fixture
     (make-directory (expand-file-name "hollow" root))
     (tired root)
@@ -3181,10 +3057,7 @@ The slash follows the name, so the row dims as one run."
                   (tired-test--cell-face (tired-test--entry "hollow")))))))
 
 (ert-deftest tired-refresh-recomputes-a-live-total ()
-  "A refresh re-walks a shown directory, so a new file clears the dim.
-A total young enough for `tired-size-cache-ttl' would otherwise
-keep `dired-ignored' and a zero size cell until that window ends,
-even though the refresh just read the new file from disk."
+  "A refresh re-walks a shown directory, so a new file clears the dim."
   (tired-test--with-fixture
     (let ((tired-collapse-single-child nil))
       (make-directory (expand-file-name "hollow" root))
@@ -3203,9 +3076,7 @@ even though the refresh just read the new file from disk."
                   (tired-test--printed-name-face "hollow"))))))
 
 (ert-deftest tired-refresh-keeps-a-forced-walk-until-a-window-shows ()
-  "A refresh of a hidden listing waits to queue its walk.
-No window shows the listing, so the refresh queues nothing and the
-forced walk waits for the display that follows."
+  "A refresh of a hidden listing waits to queue its walk."
   (tired-test--with-fixture
     (tired-test--with-deferred-sizes
       (let ((tired-collapse-single-child nil))
@@ -3367,9 +3238,7 @@ forced walk waits for the display that follows."
                                                 (tired-entry-mtime entry)))))))
 
 (ert-deftest tired-date-cell-dims-the-epoch-of-the-store ()
-  "A store path carries the epoch, so its Modified cell tells nothing.
-The rule reads the path and the time, so a date that a build chose
-stays in `tired-date'."
+  "A store path carries the epoch, so its Modified cell tells nothing."
   (let ((tired-short-date nil))
     (let* ((entry (tired--entry-create
                    :name "bin"
@@ -3948,9 +3817,7 @@ stays in `tired-date'."
                    '("sub" ".hidden" "link" "alpha.txt" "beta.txt")))))
 
 (ert-deftest tired-toggle-subdir-keeps-point-at-the-name ()
-  "TAB keeps point at the start of the name of its row.
-A deeply indented row must not move the cursor to the line start,
-because `tired-next-line' leaves it on the name."
+  "TAB keeps point at the start of the name of its row."
   (tired-test--with-fixture
     (make-directory (expand-file-name "sub/deep/nest" root) t)
     (tired-test--write "sub/deep/other.txt" "other")
@@ -4013,9 +3880,7 @@ because `tired-next-line' leaves it on the name."
     (should (tired--expanded-p (expand-file-name "notes.org" root)))))
 
 (ert-deftest tired-close-fold-climbs-out-of-the-tree ()
-  "Repeated calls close one enclosing fold at a time.
-A row that holds an open fold stays its parent's child, so the first
-call closes the parent and not the row."
+  "Repeated calls close one enclosing fold at a time."
   (tired-test--with-fixture
     (let ((tired-collapse-single-child nil))
       (tired root)
@@ -4040,10 +3905,7 @@ call closes the parent and not the row."
     (should-error (tired-close-fold) :type 'user-error)))
 
 (ert-deftest tired-redraw-keeps-the-name-column ()
-  "A redraw that a timer runs keeps point on the name of its row.
-The idle size pass repaints the listing after a view command, and
-`tired--goto-row' leaves point at the line start, so a deep row once
-put the cursor inside the indent a moment after the toggle."
+  "A redraw that a timer runs keeps point on the name of its row."
   (tired-test--with-fixture
     (let ((tired-collapse-single-child nil))
       (tired root)
@@ -4060,11 +3922,7 @@ put the cursor inside the indent a moment after the toggle."
       (should (= 2 (current-column))))))
 
 (ert-deftest tired-redraw-keeps-the-point-column-inside-a-name ()
-  "A reprint keeps point in the middle of a name.
-The idle size pass repaints the listing while point sits inside a
-name, and `tired--goto-row' leaves point at the line start.  The
-redraw once put the cursor back on the first character of the name,
-and on a nested row it put it inside the indent."
+  "A reprint keeps point in the middle of a name."
   (tired-test--with-fixture
     (let ((tired-collapse-single-child nil))
       (tired root)
@@ -4165,9 +4023,7 @@ and on a nested row it put it inside the indent."
      ,@body))
 
 (defun tired-test--tree-with-files (root count)
-  "Create, under ROOT, COUNT directories, each with two files.
-Two files keep a directory from collapsing into a single row, so
-every directory prints one row and adds two rows when it expands."
+  "Create, under ROOT, COUNT directories, each with two files."
   (dotimes (index count)
     (let ((directory (expand-file-name (format "dir%03d" index) root)))
       (make-directory directory)
@@ -4209,9 +4065,7 @@ every directory prints one row and adds two rows when it expands."
         (should (string-match-p "tree cut" (tired--mode-line)))))))
 
 (ert-deftest tired-expand-all-takes-a-level-before-a-subtree ()
-  "A fill takes a sibling before the children of a row that it read.
-Only a level fill reads the next depth after every row of the
-current depth, so the sibling never loses its rows to a subtree."
+  "A fill takes a sibling before the children of a row that it read."
   (tired-test--with-fixture
     (make-directory (expand-file-name "a/a1" root) t)
     (tired-test--write "a/a1/one.txt" "1")
@@ -4486,9 +4340,7 @@ current depth, so the sibling never loses its rows to a subtree."
     (should (equal (tired-test--target-names) '("link" "alpha.txt")))))
 
 (ert-deftest tired-region-follows-the-line-motions ()
-  "A line motion extends the region to the row that it reaches.
-The name motion and the plain motion both add the row at point, so
-the indent of the row decides nothing."
+  "A line motion extends the region to the row that it reaches."
   (tired-test--with-fixture
     (tired root)
     (transient-mark-mode 1)
@@ -4529,8 +4381,7 @@ the indent of the row decides nothing."
     (should-not (use-region-p))))
 
 (ert-deftest tired-region-over-sections-targets-the-file ()
-  "A region over the headings of a file reaches that file once.
-The file row may lie inside the same region, and it joins once."
+  "A region over the headings of a file reaches that file once."
   (tired-test--with-fixture
     (tired-test--write "notes.org" "* one\n** one-a\n* two\n")
     (tired root)
@@ -4662,9 +4513,7 @@ The file row may lie inside the same region, and it joins once."
     (should (equal (tired-test--names) '("alpha.txt" "beta.txt")))))
 
 (ert-deftest tired-mode-line-reports-the-region-size ()
-  "The mode line gives the region the count and the size of a selection.
-A directory in the region adds its whole subtree, as a selected
-directory does."
+  "The mode line gives the region the count and the size of a selection."
   (tired-test--with-fixture
     (tired root)
     (tired-test--flush-sizes)
@@ -4696,10 +4545,7 @@ directory does."
                    "beta.txt"))))
 
 (ert-deftest tired-redraw-keeps-point-in-a-window-that-lost-selection ()
-  "A redraw of a background window keeps its point.
-The window size hook redraws a listing while another window holds the
-selection, so the redraw reads the window point, not the buffer point,
-and it puts that window point back after the reprint."
+  "A redraw of a background window keeps its point."
   (tired-test--with-fixture
     (tired root)
     (tired-test--goto "beta.txt")
@@ -4719,10 +4565,7 @@ and it puts that window point back after the reprint."
           (kill-buffer " *tired-test-other*"))))))
 
 (ert-deftest tired-redraw-keeps-the-window-start ()
-  "A redraw keeps the scroll position of a long listing.
-The reprint erases the buffer, and the erase also collapses the
-display start marker, so point would land at the bottom of a window
-that starts at the first line."
+  "A redraw keeps the scroll position of a long listing."
   (tired-test--with-fixture
     (dotimes (index 40)
       (tired-test--write (format "n%02d.txt" index) "x"))
@@ -4739,9 +4582,7 @@ that starts at the first line."
       (should (= 30 (line-number-at-pos (window-point window)))))))
 
 (ert-deftest tired-redraw-walks-the-tree-once ()
-  "A redraw builds one row list for the width pass and the print.
-Before the cache, the name column width walked the tree and the
-printer walked it again, so a redraw cost two walks."
+  "A redraw builds one row list for the width pass and the print."
   (tired-test--with-fixture
     (tired root)
     (let ((calls 0)
@@ -4754,10 +4595,7 @@ printer walked it again, so a redraw cost two walks."
       (should (= calls 1)))))
 
 (ert-deftest tired-redraw-walks-once-for-an-empty-listing ()
-  "An empty visible listing still builds its row list only once.
-`tired--rows' is nil for an empty listing, so `tired--rows-ready'
-must keep the width pass, the print and the size queue from walking
-the tree again."
+  "An empty visible listing still builds its row list only once."
   (tired-test--with-fixture
     (tired root)
     (setq tired--filter "no entry matches this")
@@ -4798,9 +4636,7 @@ the tree again."
     (should-not (string-match-p "in region" (tired--mode-line)))))
 
 (ert-deftest tired-mode-line-is-a-plain-string ()
-  "The mode line data holds a string, not a `:eval' form.
-Redisplay therefore formats no string and walks no tree, which the
-old `:eval' element did on every frame refresh."
+  "The mode line data holds a string, not a `:eval' form."
   (tired-test--with-fixture
     (tired root)
     (tired-select-all)
@@ -4811,9 +4647,7 @@ old `:eval' element did on every frame refresh."
                           mode-line-format))))
 
 (ert-deftest tired-mode-line-follows-a-region-change ()
-  "A new region updates the cached mode line at once.
-A redraw does not run for a region change, so the buffer-local
-`post-command-hook' must refresh the string."
+  "A new region updates the cached mode line at once."
   (tired-test--with-fixture
     (tired root)
     (tired-test--mark-row-range "alpha.txt" "beta.txt")
@@ -4824,17 +4658,14 @@ A redraw does not run for a region change, so the buffer-local
     (should (string-match-p "2 in region" (car (last mode-line-format))))))
 
 (ert-deftest tired-mode-line-escapes-a-percent-sign ()
-  "A filter with a percent sign survives the mode line reader.
-The reader takes one sign as the start of a substitution, so a
-literal one needs two."
+  "A filter with a percent sign survives the mode line reader."
   (tired-test--with-fixture
     (tired root)
     (tired--apply-filter "50%")
     (should (string-match-p "50%%" (car (last mode-line-format))))))
 
 (ert-deftest tired-filter-reads-in-the-mode-line-bracket ()
-  "The filter joins the hidden count in the one mode line bracket.
-The header line reports no filter, so the state reads in one place."
+  "The filter joins the hidden count in the one mode line bracket."
   (tired-test--with-fixture
     (let ((tired-hidden-regexps '("\\.txt\\'")))
       (tired root)
@@ -4870,9 +4701,7 @@ The header line reports no filter, so the state reads in one place."
     (should (string-match-p "3 selected, 52" (tired--mode-line)))))
 
 (ert-deftest tired-selection-size-reads-no-row ()
-  "The mode line sums a selection without walking the displayed rows.
-A walk per selection change costs more than a whole print of a large
-listing, and the parent tables already hold every selected entry."
+  "The mode line sums a selection without walking the displayed rows."
   (tired-test--with-fixture
     (tired root)
     (tired--set-selection (list (expand-file-name "alpha.txt" root)))
@@ -4925,9 +4754,7 @@ listing, and the parent tables already hold every selected entry."
         (should (= 4 (tired--selection-size)))))))
 
 (ert-deftest tired-selection-size-counts-a-hidden-selected-row ()
-  "A selected row that a hidden rule hides still adds its bytes.
-The selection keeps the path, so the number of selected rows and the
-bytes they add agree."
+  "A selected row that a hidden rule hides still adds its bytes."
   (tired-test--with-fixture
     (let ((tired-hidden-regexps '("\\.hidden\\'")))
       (tired root)
@@ -4991,9 +4818,7 @@ bytes they add agree."
                            #'string<))))))
 
 (ert-deftest tired-read-set-feeds-stamps-watches-and-tables ()
-  "Stamps, watches and entry reads share one listing read set.
-The root key holds the path-key spelling, so a consumer never sees a
-trailing slash beside a plain key."
+  "Stamps, watches and entry reads share one listing read set."
   (tired-test--with-fixture
     (tired-test--write "notes.org" "* Intro\n")
     (tired root)
@@ -5091,9 +4916,7 @@ trailing slash beside a plain key."
           (should (tired--auto-revert-enabled-p)))))))
 
 (ert-deftest tired-remote-listing-stays-offline ()
-  "A mocked remote directory costs no watch, no collapse and no size walk.
-The test stubs `file-remote-p', so no TRAMP handler runs and nothing
-reaches the network."
+  "A mocked remote directory costs no watch, no collapse and no size walk."
   (tired-test--with-fixture
     (make-directory (expand-file-name "chain/inner" root) t)
     (with-temp-file (expand-file-name "chain/inner/only.txt") (insert "x"))
@@ -5132,9 +4955,7 @@ reaches the network."
         (setq tired--revert-timer nil)))))
 
 (ert-deftest tired-auto-revert-refreshes-once-and-retries-in-a-minibuffer ()
-  "The timer callback refreshes, and a prompt defers that refresh.
-The deferred event keeps one retry timer and refreshes once the
-prompt closes, so an event that matures in a minibuffer never drops."
+  "The timer callback refreshes, and a prompt defers that refresh."
   (tired-test--with-fixture
     (let ((tired-auto-revert t) (calls 0))
       (tired root)
@@ -5199,11 +5020,7 @@ prompt closes, so an event that matures in a minibuffer never drops."
       (should-not tired--revert-timer))))
 
 (ert-deftest tired-redraw-resolves-the-root-and-a-link-row ()
-  "A redraw asks `file-truename' for the root and a link row alone.
-A plain directory holds one name in the tree, and a chain follows a
-real directory alone, so neither costs a round trip per level: the
-root, the three levels of the chain and the one symbolic link of the
-fixture would cost five calls if every level resolved."
+  "A redraw asks `file-truename' for the root and a link row alone."
   (tired-test--with-fixture
     (make-directory (expand-file-name "chain/a/b" root) t)
     (tired-test--write "chain/a/b/file.txt" "abc")
@@ -5356,11 +5173,7 @@ fixture would cost five calls if every level resolved."
     (should-not (member "secret/a/.hiddenfile" (tired-test--names)))))
 
 (ert-deftest tired-collapse-skips-a-remote-directory ()
-  "A remote directory keeps its own row instead of a collapsed one.
-The chain walk reads one directory per level, and a remote read
-costs a network round trip, so the row stays plain.  The row carries
-the network state that its directory read, so the listing is read
-again under the stub."
+  "A remote directory keeps its own row instead of a collapsed one."
   (tired-test--with-fixture
     (make-directory (expand-file-name "chain/inner" root) t)
     (tired-test--write "chain/inner/only.txt" "x")
@@ -5535,10 +5348,7 @@ again under the stub."
     (should (= 3 (tired--name-offset)))))
 
 (ert-deftest tired-line-motions-stop-at-the-start-of-a-rowless-line ()
-  "A line without a row keeps point at its start.
-The blank separator of a group holds no name, so the motion stops at
-the line start instead of skipping the spaces that the printer pads
-its empty cells with."
+  "A line without a row keeps point at its start."
   (tired-test--with-fixture
     (let ((tired-extra-row-functions
            (list (lambda (_root) (list (cons nil 0))))))
@@ -5554,8 +5364,7 @@ its empty cells with."
       (should (= (point) (line-beginning-position))))))
 
 (ert-deftest tired-name-edit-from-the-padding-of-a-blank-line-lands-on-the-name ()
-  "A point inside the padding of a rowless line holds no name offset.
-The motion starts the name of the row that it reaches."
+  "A point inside the padding of a rowless line holds no name offset."
   (tired-test--with-fixture
     (let ((tired-extra-row-functions
            (list (lambda (_root) (list (cons nil 0))))))
@@ -5571,10 +5380,7 @@ The motion starts the name of the row that it reaches."
       (should (= (point) (tired--beginning-of-name))))))
 
 (ert-deftest tired-extra-row-prints-the-children-of-an-outside-directory ()
-  "An extra row may name a directory outside the root.
-The walk keys a directory by its place below the root, and that rule
-cannot name a path outside it: the answer holds an out-of-range
-substring when the root was opened through a symbolic link."
+  "An extra row may name a directory outside the root."
   (tired-test--with-fixture
     (let* ((outside (file-name-as-directory
                      (make-temp-file "tired-outside-" t)))
@@ -5653,12 +5459,7 @@ substring when the root was opened through a symbolic link."
         (ignore-errors (delete-directory outside t))))))
 
 (ert-deftest tired-extra-rows-expand-on-their-own ()
-  "Two extra rows may name one directory.
-Each of them expands its own children, so a key below one of them
-leaves the twin collapsed, and a key on a directory inside one of
-them reaches that copy alone.  The rows stand outside the tree and
-the listing prints one path twice, so point and the mark restore by
-rank: a path alone cannot name the row that a redraw started from."
+  "Two extra rows may name one directory."
   (tired-test--with-fixture
     (let* ((outside (directory-file-name
                      (file-name-as-directory
@@ -5758,9 +5559,7 @@ rank: a path alone cannot name the row that a redraw started from."
         (ignore-errors (delete-directory outside t))))))
 
 (ert-deftest tired-forget-open-state-clears-twin-branches-and-folds ()
-  "Forgetting a path clears open state of every branch and section.
-Inserted directories, expanded files and folded sections keep one
-key shape, and no caller needs that shape to forget a path."
+  "Forgetting a path clears open state of every branch and section."
   (tired-test--with-fixture
     (tired-test--write "notes.org" "* One\n** Child\n")
     (tired root)
@@ -5792,10 +5591,7 @@ key shape, and no caller needs that shape to forget a path."
       (should (zerop (hash-table-count tired--folded))))))
 
 (ert-deftest tired-extra-rows-expand-a-file-apart ()
-  "Two extra rows may name one file, and its sections follow the row.
-A file opens below the printed copy that a command reached, and a
-fold belongs to that copy as well, so folding a section in one copy
-leaves the section of the twin open."
+  "Two extra rows may name one file, and its sections follow the row."
   (tired-test--with-fixture
     (let* ((outside (directory-file-name
                      (file-name-as-directory
@@ -5855,12 +5651,7 @@ leaves the section of the twin open."
         (ignore-errors (delete-directory outside t))))))
 
 (ert-deftest tired-a-row-command-uses-the-branch-of-each-row ()
-  "A command on several rows gives each row its own branch.
-A selection can hold a tree row while point stands in an extra
-branch.  The tree row then expands in the tree, because the state
-must land in a branch that prints a row: a key that no row shows
-would hide the children and a later key could never reach them
-again."
+  "A command on several rows gives each row its own branch."
   (tired-test--with-fixture
     (let* ((outside (directory-file-name
                      (file-name-as-directory
@@ -5933,9 +5724,7 @@ again."
     (should (eq (key-binding (key-parse "TAB")) #'tired-toggle-subdir))))
 
 (ert-deftest tired-path-handlers-read-no-file-copy ()
-  "A handler of `tired-section-path-handlers' gets an empty buffer.
-Every other handler still reads the file into the buffer that it
-parses."
+  "A handler of `tired-section-path-handlers' gets an empty buffer."
   (tired-test--with-fixture
     (tired-test--write "a.txt" "hello\n")
     (let* ((seen nil)
@@ -6060,9 +5849,7 @@ parses."
     (should-not (tired--filename-at-point))))
 
 (ert-deftest tired-thing-at-point-reads-a-link-target ()
-  "The target text after the arrow names the file that the link points at.
-The bounds cover the printed target alone, so an Embark target
-highlights the target text."
+  "The target text after the arrow names the file that the link points at."
   (tired-test--with-fixture
     (tired root)
     (tired-test--goto "link")
@@ -6081,10 +5868,7 @@ highlights the target text."
                      "alpha.txt")))))
 
 (ert-deftest tired-embark-file-target-ends-in-a-dotted-pair ()
-  "The Embark file target reads `(TYPE TARGET START . END)'.
-The target ends in a cons of the two positions, because Embark
-reads the target only when it ends in a dotted pair.  A proper
-list of four elements hands `(END)' to `make-overlay'."
+  "The Embark file target reads `(TYPE TARGET START . END)'."
   (tired-test--with-fixture
     (tired root)
     (tired-test--goto "alpha.txt")
@@ -6096,9 +5880,7 @@ list of four elements hands `(END)' to `make-overlay'."
       (should-not (proper-list-p target)))))
 
 (ert-deftest tired-thing-at-point-reads-a-shortened-link-target ()
-  "A shorthand sigil shortens the printed target alone.
-The thing answers the recorded target, and its bounds cover the
-printed text that holds the sigil."
+  "A shorthand sigil shortens the printed target alone."
   (tired-test--with-fixture
     (let ((tired-shorthand-rules '(("\\`alpha" . "@a/"))))
       (tired root)
@@ -6366,8 +6148,7 @@ printed text that holds the sigil."
   (should-not (facep 'tired-flagged-deletion)))
 
 (ert-deftest tired-delete-flags-the-targets-and-clears-the-selection ()
-  "A delayed delete moves the selected rows into the flag set.
-The countdown starts once and the files stay on the disk."
+  "A delayed delete moves the selected rows into the flag set."
   (tired-test--with-fixture
     (let ((tired-delete-delay 3))
       (tired-test--with-delete-timers
@@ -6540,9 +6321,7 @@ The countdown starts once and the files stay on the disk."
         (should (memq timer cancelled))))))
 
 (ert-deftest tired-selection-changed-owns-the-follow-up-passes ()
-  "A bare `tired--set-selection' changes state alone.
-`tired--selection-changed' paints the rows, so a refresh can set the
-selection and let the redraw that follows paint it."
+  "A bare `tired--set-selection' changes state alone."
   (tired-test--with-fixture
     (tired root)
     (let ((path (expand-file-name "alpha.txt" root)))

@@ -165,10 +165,7 @@
     ("w" . tired-copy-path)
     ("W" . tired-copy-relative-path)
     ("P" . tired-copy-project-path))
-  "Keys that `tired-evil-mode' binds in normal state.
-Each entry is a key description and the command it runs.  The
-listing commits the region into the selection first, so a visual
-range reaches every file command and every view command.")
+  "Keys that `tired-evil-mode' binds in normal state.")
 
 (defvar tired-evil-visual-keys
   '(("D" . tired-delete)
@@ -178,9 +175,7 @@ range reaches every file command and every view command.")
     ("y" . tired-copy-name)
     ("w" . tired-copy-path)
     ("m" . tired-select-toggle))
-  "Keys that `tired-evil-mode' binds in visual state.
-A narrow set, because visual state needs its text objects.  Every
-command here reads the active region.")
+  "Keys that `tired-evil-mode' binds in visual state.")
 
 (defun tired-evil--bind (state keys)
   "In STATE, bind KEYS as `tired-evil-local-mode' keys."
@@ -230,29 +225,20 @@ command here reads the active region.")
     tired-select-toggle
     tired-toggle-narrow
     tired-toggle-subdir)
-  "Commands that read the active region.
-`tired-evil-mode' gives each one the `:exclude-newline' property, so
-an expanded visual range never adds the row below it.  A new command
-that reads the region joins this list.")
+  "Commands that read the active region.")
 
 (dolist (command tired-evil-region-commands)
   (evil-set-command-property command :exclude-newline t))
 
 (defun tired-evil--name-edit ()
-  "Keep a name edit in the evil insert state.
-The normal state map of `tired-evil-local-mode' binds every row key
-ahead of the name edit key map, so the insert state is the one
-state where a typed character reaches a name.
-`tired-name-edit-mode-hook' runs for both directions, so read
-`tired--name-edit', the flag that names the real state."
+  "Keep a name edit in the evil insert state."
   (if tired--name-edit
       (evil-insert-state)
     (when (evil-insert-state-p)
       (evil-normal-state))))
 
 (define-minor-mode tired-evil-local-mode
-  "Minor mode that installs the evil bindings of `tired-evil-mode'.
-Enable `tired-evil-mode' instead of this mode."
+  "Minor mode that installs the evil bindings of `tired-evil-mode'."
   :group 'tired
   :lighter nil
   (unless tired-evil-local-mode
@@ -273,10 +259,7 @@ Enable `tired-evil-mode' instead of this mode."
 
 ;;;###autoload
 (define-minor-mode tired-evil-mode
-  "Global minor mode that gives `tired-mode' buffers evil bindings.
-The bindings leave the evil motions alone and put every Tired
-command on a direct key.  Turn it off to give the buffer back to
-`tired-mode-map'."
+  "Global minor mode that gives `tired-mode' buffers evil bindings."
   :global t
   :group 'tired
   :lighter nil

@@ -59,9 +59,7 @@
     (should (eq (tired--sort-state) 'elements-asc))))
 
 (ert-deftest tired-elements-section-row-prints-the-count-of-its-handler ()
-  "A section row prints the count that its handler read.
-A section without a count keeps the cell empty, because a section is
-not a file."
+  "A section row prints the count that its handler read."
   (tired-test--with-fixture
     (should (equal ""
                    (tired--elements-cell
@@ -268,8 +266,7 @@ not a file."
 ;;; CSV
 
 (ert-deftest tired-elements-csv-counts-uncommented-rows ()
-  "A CSV file counts its rows and leaves a `#' row out.
-The header row counts, and a blank line stays out."
+  "A CSV file counts its rows and leaves a `#' row out."
   (tired-test--with-fixture
     (tired-test--write "a.csv" "name,qty\n# c\napple,2\n\n")
     (tired root)
@@ -406,9 +403,7 @@ The header row counts, and a blank line stays out."
 ;;; The chunk size
 
 (ert-deftest tired-elements-dissectors-survive-a-chunk-boundary ()
-  "A chunk size that splits the source still counts what it holds.
-The reader hands a dissector one chunk at a time, so a heading, a
-quoted field and a footer each cross a boundary."
+  "A chunk size that splits the source still counts what it holds."
   (dolist (case (list (list "a.md" "text\n# A\ntext\n# B\n" 5 2)
                       (list "a.csv" "name,qty\n# c\n1,\"a\nb\"\n" 3 2)
                       (list "a.parquet"
@@ -675,9 +670,7 @@ quoted field and a footer each cross a boundary."
         (should (= 1 count))))))
 
 (ert-deftest tired-elements-directory-counts-an-inserted-directory ()
-  "A shown directory counts from its entry table and reads nothing.
-The insert reads the children of the directory into the table, so the
-count of that directory needs no second `directory-files' call."
+  "A shown directory counts from its entry table and reads nothing."
   (tired-test--with-fixture
     (tired root)
     (tired-test--goto "sub")
@@ -690,9 +683,7 @@ count of that directory needs no second `directory-files' call."
                     (expand-file-name "sub" root)))))))
 
 (ert-deftest tired-elements-schedule-keeps-one-timer ()
-  "A pass that already waits takes no second timer.
-The queue arms a normal timer, because a ripe idle timer stops Emacs
-from reading subprocess output."
+  "A pass that already waits takes no second timer."
   (let* ((original (symbol-function 'run-at-time))
          (timers 0)
          (tired--queue-timer nil))

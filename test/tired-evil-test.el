@@ -219,9 +219,7 @@
       (evil-local-mode -1))))
 
 (ert-deftest tired-evil-name-edit-enters-the-insert-state ()
-  "A name edit types in the insert state and leaves it again.
-The normal state map binds every row key ahead of the edit key map,
-so only the insert state carries a typed character to a name."
+  "A name edit types in the insert state and leaves it again."
   (skip-unless (require 'evil nil t))
   (require 'tired-evil)
   (tired-test--with-fixture
@@ -248,8 +246,7 @@ so only the insert state carries a typed character to a name."
         (evil-local-mode -1)))))
 
 (ert-deftest tired-evil-name-edit-survives-a-late-enable ()
-  "Evil started during an edit enters the insert state at once.
-A buffer that leaves the local mode keeps no stale hook."
+  "Evil started during an edit enters the insert state at once."
   (skip-unless (require 'evil nil t))
   (require 'tired-evil)
   (tired-test--with-fixture
@@ -274,9 +271,7 @@ A buffer that leaves the local mode keeps no stale hook."
         (evil-local-mode -1)))))
 
 (ert-deftest tired-evil-visual-range-covers-the-row-at-point ()
-  "A visual range grows one row per line motion and keeps point's row.
-The line motions carry the `:keep-visual' property, so evil leaves the
-range unexpanded around them and `V j j' covers three rows."
+  "A visual range grows one row per line motion and keeps point's row."
   (skip-unless (require 'evil nil t))
   (require 'tired-evil)
   (tired-test--with-fixture
@@ -330,11 +325,7 @@ range unexpanded around them and `V j j' covers three rows."
       (evil-local-mode -1))))
 
 (ert-deftest tired-evil-expanded-range-stops-at-the-last-row ()
-  "A command that reads the region leaves out the row below it.
-`evil-visual-pre-command' expands a linewise range to the start of
-the row below it, so a command without `:exclude-newline' reaches
-one row too many.  `tired-evil-region-commands' names the commands
-that read the region, and every one of them carries the property."
+  "A command that reads the region leaves out the row below it."
   (skip-unless (require 'evil nil t))
   (require 'tired-evil)
   (require 'tired-export)
@@ -372,10 +363,7 @@ that read the region, and every one of them carries the property."
       (evil-local-mode -1))))
 
 (ert-deftest tired-evil-quit-command-clears-the-filter ()
-  "The evil quit command joins the filter quit list.
-`tired--filter-quit-on-command' reads `this-command', so no key
-binding reaches the clear, and the same list serves the Emacs quit
-commands."
+  "The evil quit command joins the filter quit list."
   (skip-unless (require 'evil nil t))
   (require 'tired-evil)
   (should (memq 'evil-force-normal-state tired-filter-quit-commands))

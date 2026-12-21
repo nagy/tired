@@ -38,16 +38,14 @@
 (require 'tired-nixos)
 
 (defun tired-test--nixos-table (&rest pairs)
-  "Return a package table built from PAIRS of NAME and PATH.
-A nil PATH marks a package that failed to evaluate."
+  "Return a package table built from PAIRS of NAME and PATH."
   (let ((table (make-hash-table :test 'equal)))
     (cl-loop for (name path) on pairs by #'cddr
              do (puthash name path table))
     table))
 
 (defun tired-test--nixos-stub (result &optional calls)
-  "Return a stub of `nixos-flake-package-paths' that answers RESULT.
-CALLS, when non-nil, is a cons whose car counts the calls."
+  "Return a `nixos-flake-package-paths' stub for RESULT, counting in CALLS."
   (lambda (&rest _arguments)
     (when calls
       (setcar calls (1+ (car calls))))
@@ -310,9 +308,7 @@ CALLS, when non-nil, is a cons whose car counts the calls."
             (should-not (tired--row-at-point))))))))
 
 (ert-deftest tired-nixos-package-row-expands-its-store-directory ()
-  "A package row expands the store path that it names.
-The row stands outside the entry tree, so `tired--display-rows' must
-walk the children of the inserted path below the row itself."
+  "A package row expands the store path that it names."
   (tired-test--with-fixture
     (let* ((store (file-name-as-directory (make-temp-file "tired-store-" t)))
            (table (tired-test--nixos-table "hello" store))
@@ -359,10 +355,7 @@ walk the children of the inserted path below the row itself."
         (ignore-errors (delete-directory store t))))))
 
 (ert-deftest tired-nixos-package-rows-name-one-store-path ()
-  "Two package attributes may name one store path.
-`TAB' expands the row at point alone, so the twin row keeps its own
-children, and a key below one of them expands that copy alone while
-point stays where it was."
+  "Two package attributes may name one store path."
   (tired-test--with-fixture
     (let* ((store (directory-file-name (make-temp-file "tired-store-" t)))
            (names (lambda ()

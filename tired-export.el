@@ -63,28 +63,19 @@
   (file-relative-name (tired-entry-path entry) tired--directory))
 
 (defun tired--export-byte-count (entry)
-  "Return the size field of ENTRY in bytes.
-A directory reports 0, because a recursive total costs one walk per
-directory.  A symbolic link reports its own byte count."
+  "Return the size field of ENTRY in bytes."
   (declare (pure t) (side-effect-free t))
   (if (tired-entry-dirp entry) 0 (or (tired-entry-size entry) 0)))
 
 (defun tired--export-rfc3339 (time &optional nanoseconds)
-  "Return TIME as an RFC 3339 stamp.
-A non-nil NANOSECONDS adds the nanosecond fraction and a UTC
-suffix, the way `rclone lsjson' prints a modification time.  A nil
-TIME reports the epoch."
+  "Return TIME as an RFC 3339 stamp, with NANOSECONDS when requested."
   (declare (side-effect-free t))
   (if nanoseconds
       (format-time-string "%Y-%m-%dT%H:%M:%S.%NZ" (or time 0) t)
     (format-time-string "%Y-%m-%dT%H:%M:%S%:z" (or time 0))))
 
 (defun tired--export-text (entries)
-  "Return ENTRIES as aligned text with a relative path on every line.
-The path is relative to the shown directory.  The other three disk
-columns follow the path in the order of the listing.  The path
-column grows to the longest path, so no path wraps and a later grep
-finds the whole path on one line."
+  "Return ENTRIES as aligned text with a relative path on every line."
   (declare (side-effect-free t))
   (let* ((rows (mapcar (lambda (entry)
                          (list (tired--export-relative-path entry)
@@ -111,19 +102,14 @@ finds the whole path on one line."
                "\n")))
 
 (defun tired--export-csv-field (value)
-  "Return VALUE as one CSV field.
-Quote the field when it holds a comma, a double quote or a line
-break, and double every inner quote, as RFC 4180 asks."
+  "Return VALUE as one CSV field."
   (declare (pure t) (side-effect-free t))
   (if (string-match-p "[,\"\n\r]" value)
       (concat "\"" (string-replace "\"" "\"\"" value) "\"")
     value))
 
 (defun tired--export-csv (entries)
-  "Return ENTRIES as CSV text with a header row.
-The header names the four disk columns of the listing.  The Elements
-count stays out, because it is a derived number.  A path is relative
-to the shown directory, and a directory reports size 0."
+  "Return ENTRIES as CSV text with a header row."
   (declare (side-effect-free t))
   (mapconcat
    #'identity
@@ -141,10 +127,7 @@ to the shown directory, and a directory reports size 0."
    "\n"))
 
 (defun tired--export-mime-type (entry path)
-  "Return the MIME type of ENTRY, whose relative path is PATH.
-A directory reports `inode/directory', as the rclone local backend
-does.  A file reports the type that mailcap knows, or
-`tired-export-mime-fallback'."
+  "Return the MIME type of ENTRY, whose relative path is PATH."
   (if (tired--directory-entry-p entry)
       tired-export-directory-mime
     (let ((extension (file-name-extension path)))
@@ -154,11 +137,7 @@ does.  A file reports the type that mailcap knows, or
           tired-export-mime-fallback))))
 
 (defun tired--export-json-object (entry)
-  "Return the `rclone lsjson' object for ENTRY.
-The keys follow the rclone order: Path, Name, Size, MimeType,
-ModTime and IsDir.  A directory reports size -1, as rclone does.
-Path is relative to the shown directory, and ModTime is an RFC 3339
-stamp in UTC."
+  "Return the `rclone lsjson' object for ENTRY."
   (let* ((path (tired--export-relative-path entry))
          (directory (tired--directory-entry-p entry))
          (mtime (tired-entry-mtime entry)))
@@ -170,10 +149,7 @@ stamp in UTC."
           (cons "IsDir" (if directory t :json-false)))))
 
 (defun tired--export-json (entries)
-  "Return ENTRIES as the JSON array that `rclone lsjson' prints.
-Keep one object per line, so a later grep finds a whole object on
-one line.  The result carries no trailing newline, because the
-export buffer adds one."
+  "Return ENTRIES as the JSON array that `rclone lsjson' prints."
   (if (null entries)
       "[]"
     (concat "[\n"
@@ -183,22 +159,14 @@ export buffer adds one."
             "\n]")))
 
 (defun tired--export-mode (format)
-  "Return the major mode symbol that FORMAT wants.
-CSV and JSON take their own modes when the libraries are present,
-so the buffer reads as data.  A missing library falls back to
-`text-mode'."
+  "Return the major mode symbol that FORMAT wants."
   (pcase format
     ('csv (if (require 'csv-mode nil t) 'csv-mode 'text-mode))
     ('json (if (require 'js nil t) 'js-json-mode 'text-mode))
     (_ 'text-mode)))
 
 (defun tired--export-buffer (format count selected)
-  "Return the buffer for a FORMAT export of COUNT entries.
-A non-nil SELECTED includes COUNT in the buffer name and always gets
-a fresh buffer, because a different selection holds different
-entries.  A whole-view export reuses one buffer per format and
-directory, so a second call replaces the old text instead of piling
-up buffers."
+  "Return the FORMAT export buffer for COUNT entries, fresh when SELECTED."
   (let ((name (format "*Tired Export %s: %s"
                       (symbol-name format)
                       (directory-file-name
@@ -208,10 +176,7 @@ up buffers."
       (get-buffer-create (format "%s*" name)))))
 
 (defun tired--export-fill (buffer text format directory)
-  "Replace the contents of BUFFER with TEXT for FORMAT.
-DIRECTORY becomes the default directory.  The buffer takes the mode
-that FORMAT names.  It stays unmodified, so a later save needs an
-explicit file name."
+  "Fill BUFFER with TEXT in FORMAT and DIRECTORY."
   (with-current-buffer buffer
     (setq default-directory directory)
     (funcall (tired--export-mode format))
@@ -224,10 +189,7 @@ explicit file name."
     (set-buffer-modified-p nil)))
 
 (defun tired--export (format)
-  "Export the current view in FORMAT to a read-only buffer.
-FORMAT is `csv', `text' or `json'.  The transient selection comes
-first, then the active region, then every visible entry.  Return
-the export buffer."
+  "Export the current view in FORMAT to a read-only buffer."
   (let* ((partial (or (tired--selected-entries)
                       (tired--region-entries)))
          (entries (or partial (tired--visible-entries)))
@@ -247,25 +209,17 @@ the export buffer."
     buffer))
 
 (defun tired-export-csv ()
-  "Export the targets or the whole view as CSV.
-Write a read-only buffer with one row per entry and the four disk
-columns.  The Elements count stays out, because it is derived.  A
-path is relative to the shown directory."
+  "Export the targets or the whole view as CSV."
   (interactive)
   (tired--export 'csv))
 
 (defun tired-export-text ()
-  "Export the targets or the whole view as aligned plain text.
-The text mirrors the four disk columns of the listing, but every
-line starts with the path of its entry relative to the shown
-directory instead of an indented name."
+  "Export the targets or the whole view as aligned plain text."
   (interactive)
   (tired--export 'text))
 
 (defun tired-export-json ()
-  "Export the targets or the whole view in the `rclone lsjson' shape.
-Write a read-only buffer that holds one JSON object per line.  A
-path is relative to the shown directory."
+  "Export the targets or the whole view in the `rclone lsjson' shape."
   (interactive)
   (tired--export 'json))
 

@@ -159,12 +159,7 @@
 
 ;;;###autoload
 (defun tired-noselect (directory)
-  "Return a Tired buffer for DIRECTORY, without selecting it.
-The buffer name depends on DIRECTORY, so a second call reuses the
-same buffer.  The buffer gets DIRECTORY as `default-directory' and
-as `list-buffers-directory', so `list-buffers' names the directory
-in its file column.  The buffer also tries the whole-tree expansion
-once a window shows it, as `tired-expand-all-if-fits' says."
+  "Return a Tired buffer for DIRECTORY, without selecting it."
   (let ((directory (file-name-as-directory (expand-file-name directory))))
     (unless (file-directory-p directory)
       (user-error "Not a directory: %s" directory))
@@ -192,11 +187,7 @@ once a window shows it, as `tired-expand-all-if-fits' says."
 
 ;;;###autoload
 (define-minor-mode tired-find-file-mode
-  "Let `find-file' visit a directory in a Tired buffer.
-Turning the mode on puts `tired-noselect' into
-`find-directory-functions'.  Turning it off takes that function out
-again, so `find-file' falls back to Dired.  The mode starts off, so
-no command changes without the user's consent."
+  "Let `find-file' visit a directory in a Tired buffer."
   :global t
   :group 'tired
   (if tired-find-file-mode
@@ -205,13 +196,7 @@ no command changes without the user's consent."
           (delq #'tired-noselect find-directory-functions))))
 
 (defun tired--show-buffer (buffer action)
-  "Show BUFFER through ACTION, select its window and return BUFFER.
-Select the window that `display-buffer' chose, so `tired-jump' can
-move point in the listing after the call.  The command returns the
-buffer, as `dired' does, also when ACTION picks no window.  A value
-that is not a cons cell becomes a one-element function list, for
-`display-buffer' reads such a value as a request for another
-window."
+  "Show BUFFER through ACTION, select its window and return BUFFER."
   (let ((window (display-buffer buffer
                                 (if (consp action)
                                     action
@@ -222,10 +207,7 @@ window."
 
 ;;;###autoload
 (defun tired (directory)
-  "Show DIRECTORY in a Tired buffer.
-Interactively, offer `default-directory' as the default.  This
-command is the short way to open a listing, in the manner of
-`dired'.  The listing goes through `tired-display-buffer-action'."
+  "Show DIRECTORY in a Tired buffer."
   (interactive
    (list (read-directory-name "Directory: " nil default-directory t)))
   (let ((buffer (tired--show-buffer (tired-noselect directory)
@@ -235,11 +217,7 @@ command is the short way to open a listing, in the manner of
 
 ;;;###autoload
 (defun tired-other-window (directory)
-  "Show DIRECTORY in a Tired buffer in another window.
-Select the Tired window, the way `dired-other-window' does.  When
-the command must split the current window, the user options
-`split-height-threshold' and `split-width-threshold' decide whether
-the split runs horizontally or vertically."
+  "Show DIRECTORY in a Tired buffer in another window."
   (interactive
    (list (read-directory-name "Directory: " nil default-directory t)))
   (let ((buffer (switch-to-buffer-other-window (tired-noselect directory))))
@@ -247,9 +225,7 @@ the split runs horizontally or vertically."
     buffer))
 
 (defun tired--origin-path ()
-  "Return the path that the calling buffer shows.
-In a Tired buffer, the listed directory.  In a buffer that visits a
-file, that file.  Elsewhere, `default-directory'."
+  "Return the path that the calling buffer shows."
   (declare (side-effect-free t))
   (expand-file-name
    (cond ((derived-mode-p 'tired-mode) tired--directory)
@@ -260,16 +236,7 @@ file, that file.  Elsewhere, `default-directory'."
 
 ;;;###autoload
 (defun tired-project ()
-  "Show the root directory of the current project in a Tired buffer.
-The command mirrors `project-dired'.  Point goes to the row of the
-calling buffer, the way `tired-jump' moves it, and the directories
-that hide that row expand, so the row shows.  A row that the listing
-keeps out, because a hidden rule, the filter or a directory that left
-the disk drops it, leaves point on the first line.  It asks for a
-project when the current directory belongs to none, so
-`M-x tired-project' still opens a listing outside a project.  The
-buffer goes through `tired-display-buffer-action', as `tired' does,
-and the command returns that buffer."
+  "Show the root directory of the current project in a Tired buffer."
   (interactive)
   (let ((here (tired--origin-path))
         (buffer (tired (project-root (project-current t)))))
@@ -283,14 +250,7 @@ and the command returns that buffer."
 
 ;;;###autoload
 (defun tired-magit-status ()
-  "Show Magit status for the directory at point.
-A directory row runs `magit-status' in that directory, so a repository
-inside it wins over one that holds it.  A file row runs it in the
-directory that holds the file, and a collapsed row in the chain
-component under point.  Point on no row runs it in the listed
-directory.  Magit itself walks up to the repository root, so a
-directory without a repository shows the one around it.  The mode
-menu and the context menu reach the command, and no key does."
+  "Show Magit status for the directory at point."
   (interactive)
   (unless (fboundp 'magit-status)
     (user-error "Magit is not installed"))
@@ -298,16 +258,7 @@ menu and the context menu reach the command, and no key does."
 
 ;;;###autoload
 (defun tired-jump (&optional other-window)
-  "Visit the directory of the current buffer in a Tired buffer.
-In a Tired buffer, visit the parent directory and put point on the
-directory that was shown.  A parent listing that folds that directory
-into a collapsed chain row puts point on the chain component that
-names it.  Without a visited file, use `default-directory'.  When
-OTHER-WINDOW is non-nil, show the buffer in another window.  The row
-of the origin buffer goes to the middle of the window, so a jump
-lands on that row and not near an edge.  The command returns the
-listing buffer, and a display action that picks no window leaves the
-point of the calling buffer alone."
+  "Visit the current buffer's directory in Tired, using OTHER-WINDOW."
   (interactive "P")
   (let* ((here (tired--origin-path))
          (directory-p (file-directory-p here))
@@ -339,18 +290,7 @@ point of the calling buffer alone."
 
 ;;;###autoload
 (defun tired-clear-caches ()
-  "Drop every cached directory size, file size, element count and section.
-Both the windowed caches and the permanent caches of
-`tired-persistent-directories' empty, and so does the session table of
-`tired-persistent-files', so a path that a wrong rule kept reads
-again.  Every Tired buffer redraws, and a shown listing queues the
-counts that it shows.  The parsed sections of every Tired buffer
-empty too, so a path that a new handler or a new handler option
-reaches parses again.  A loaded `tired-nixos' drops its flake
-records too, so the next redraw evaluates a flake again.
-A shown listing reprints its rows, and a hidden buffer parses on its
-next redraw.  The command has no key and no menu entry, so `M-x' alone
-reaches it."
+  "Drop every cached directory size, file size, element count and section."
   (interactive)
   (tired--size-cache-clear)
   (tired--queue-drop-where #'tired--size-walk-job-p)
@@ -371,26 +311,7 @@ reaches it."
 
 ;;;###autoload
 (defun tired-compute-sizes (&optional force)
-  "Fill the directory size cache for the rows this listing shows.
-Queue one idle walk for every visible directory row that no other
-visible row covers, so the walk stores a total that the size column,
-the empty-directory mark and the mode line read.  The walks run even
-while `tired-directory-size-walk' is nil, because the command is an
-explicit request for one reading, and the binding that allows them
-ends with the command, so no automatic walk follows.  A total serves
-those readers until `tired-size-cache-ttl' expires it.
-The mark and the mode line read a total even while
-`tired-directory-size' is nil and the column stays hidden, so the
-command pays off without the column.  A listing that no window shows
-takes the walk anyway, and the next display prints the totals, so the
-command reaches a buffer that `tired-noselect' returned.
-A young cached total costs no walk, so a second call reads nothing.
-FORCE, the prefix argument, recomputes every shown directory, as a
-refresh does.  A remote directory and a directory that
-`tired-directory-size-exclude' names still take no walk, and a
-directory under `tired-persistent-directories' keeps the total that
-its rule stored.  The command has no key and no menu entry, so `M-x'
-alone reaches it."
+  "Fill the shown directory size cache, recomputing every directory with FORCE."
   (interactive "P")
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -407,13 +328,7 @@ alone reaches it."
 (declare-function tired-evil-mode "tired-evil" (&optional arg))
 
 (defun tired--enable-evil-bindings (&rest _)
-  "Turn on `tired-evil-mode' when the evil library is present.
-The arguments are ignored, so the function fits
-`after-load-functions'.  Evil keeps its state maps in
-`emulation-mode-map-alists', and Emacs checks those maps before
-`tired-mode-map'.  Evil therefore hides `tired-find-file' on RET and
-every other Tired key.  `tired-evil' binds the same commands
-through the evil map machinery, which puts them back."
+  "Turn on `tired-evil-mode' when the evil library is present."
   (when (and (featurep 'evil)
              (require 'tired-evil nil t))
     (remove-hook 'after-load-functions #'tired--enable-evil-bindings)
@@ -437,21 +352,13 @@ through the evil map machinery, which puts them back."
 (defvar embark-target-finders)
 
 (defun tired--embark-file-target ()
-  "Return the Embark file target for the row at point, or nil.
-The target carries the bounds of the name, or of the link target
-when point rests on the text after the arrow, so Embark highlights
-the text that answers the path.  Embark reads the bounds as
-`(TYPE TARGET START . END)', so a proper list of four elements
-hands it `(END)' where it wants a position."
+  "Return the Embark file target for the row at point, or nil."
   (when-let* ((path (tired--filename-at-point))
               (bounds (tired--filename-bounds)))
     (cons 'file (cons path bounds))))
 
 (defun tired--install-embark-targets ()
-  "Point `embark-target-finders' at the Tired file target.
-The two built-in file finders go away, because each one answers a
-path of its own for a Tired row.  The function does nothing while
-Embark stays unloaded, and a second call changes nothing."
+  "Point `embark-target-finders' at the Tired file target."
   (when (boundp 'embark-target-finders)
     (setq-local embark-target-finders
                 (cons #'tired--embark-file-target
@@ -461,11 +368,7 @@ Embark stays unloaded, and a second call changes nothing."
                                         embark-target-finders)))))))
 
 (defun tired--enable-embark-targets (&rest _)
-  "Install the Tired finder in every Tired buffer.
-The arguments are ignored, so the function fits
-`after-load-functions'.  Embark keeps the finder list in a buffer
-local variable, and a listing that started before Embark loaded
-never saw it."
+  "Install the Tired finder in every Tired buffer."
   (when (featurep 'embark)
     (remove-hook 'after-load-functions #'tired--enable-embark-targets)
     (dolist (buffer (buffer-list))
