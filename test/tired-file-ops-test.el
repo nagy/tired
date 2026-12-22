@@ -2282,6 +2282,26 @@
           (should (tired--flagged-deletion-p
                    (expand-file-name "alpha.txt" root))))))))
 
+(ert-deftest tired-file-commands-declare-their-modes ()
+  "File commands are annotated for the Tired listing."
+  (dolist (command '(tired-undo
+                     tired-redo
+                     tired-copy
+                     tired-move
+                     tired-rename
+                     tired-edit-names
+                     tired-abort-edits
+                     tired-commit-edits
+                     tired-delete-now
+                     tired-delete
+                     tired-mkdir
+                     tired-touch
+                     tired-do-shell-command))
+    (should (equal (command-modes command) '(tired-mode))))
+  (should (equal (command-modes 'tired--name-self-insert)
+                 '(tired-name-edit-mode)))
+  (should (equal (command-modes 'tired-name-edit-mode) '(tired-mode))))
+
 (provide 'tired-file-ops-test)
 
 ;;; tired-file-ops-test.el ends here

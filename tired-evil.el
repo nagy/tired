@@ -241,6 +241,7 @@
   "Minor mode that installs the evil bindings of `tired-evil-mode'."
   :group 'tired
   :lighter nil
+  :interactive nil
   (unless tired-evil-local-mode
     (remove-hook 'tired-name-edit-mode-hook #'tired-evil--name-edit t)))
 
@@ -263,6 +264,7 @@
   :global t
   :group 'tired
   :lighter nil
+  :interactive (tired-mode)
   (if tired-evil-mode
       (progn
         (add-hook 'tired-mode-hook #'tired-evil--enable-buffer)

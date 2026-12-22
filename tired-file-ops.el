@@ -252,6 +252,7 @@
 
 (defun tired-undo ()
   "Undo the last file operation of this session."
+  (declare (modes tired-mode))
   (interactive)
   (tired--refuse-name-edit)
   (let ((action (pop tired--undo-actions)))
@@ -263,6 +264,7 @@
 
 (defun tired-redo ()
   "Redo the last file operation that `tired-undo' reversed."
+  (declare (modes tired-mode))
   (interactive)
   (tired--refuse-name-edit)
   (when tired-undo-push-functions
@@ -558,6 +560,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-copy (directory)
   "Copy the targets into DIRECTORY."
+  (declare (modes tired-mode))
   (interactive
    (let ((targets (tired--selection-targets))
          (dwim (and tired-dwim-target (tired--other-tired-directory))))
@@ -618,6 +621,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-move (destination)
   "Move the targets to DESTINATION."
+  (declare (modes tired-mode))
   (interactive
    (let ((targets (tired--selection-targets))
          (dwim (and tired-dwim-target (tired--other-tired-directory))))
@@ -679,6 +683,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-rename (name)
   "Rename the entry at point to NAME."
+  (declare (modes tired-mode))
   (interactive
    (if tired--name-edit
        (user-error "Commit or abort the name edit first")
@@ -758,6 +763,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired--name-self-insert (&optional arg)
   "Insert ARG copies of the typed character at point."
+  (declare (modes tired-name-edit-mode))
   (interactive "*p")
   (self-insert-command (or arg 1)))
 
@@ -843,6 +849,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
   :lighter " Edit"
   :keymap tired-name-edit-mode-map
   :group 'tired
+  :interactive (tired-mode)
   (cond
    ((not tired-name-edit-mode)
     (when tired--name-edit
@@ -854,6 +861,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-edit-names ()
   "Edit the names of the listed entries in place."
+  (declare (modes tired-mode))
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -867,6 +875,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-abort-edits ()
   "Drop every edited name and leave the name edit mode."
+  (declare (modes tired-mode))
   (interactive)
   (unless tired--name-edit
     (user-error "Names are not editable"))
@@ -943,6 +952,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-commit-edits ()
   "Rename every entry whose name changed."
+  (declare (modes tired-mode))
   (interactive)
   (unless tired--name-edit
     (user-error "Names are not editable"))
@@ -1072,11 +1082,13 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-delete-now ()
   "Delete the targets at once, whatever `tired-delete-delay' holds."
+  (declare (modes tired-mode))
   (interactive)
   (tired--delete-targets))
 
 (defun tired-delete ()
   "Delete the targets, or flag them for a delayed deletion."
+  (declare (modes tired-mode))
   (interactive)
   (tired--refuse-name-edit)
   (if (and (numberp tired-delete-delay) (> tired-delete-delay 0))
@@ -1087,6 +1099,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-mkdir (directory)
   "Create DIRECTORY and its parents."
+  (declare (modes tired-mode))
   (interactive
    (progn
      (tired--refuse-name-edit)
@@ -1132,6 +1145,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-touch (file)
   "Create FILE, or update its modification time when it exists."
+  (declare (modes tired-mode))
   (interactive
    (progn
      (tired--refuse-name-edit)
@@ -1359,6 +1373,7 @@ REFRESH-PATHS and REFRESH-FUNCTION refresh the current buffer."
 
 (defun tired-do-shell-command (command)
   "Run shell COMMAND on the target entries."
+  (declare (modes tired-mode))
   (interactive
    (progn
      (tired--refuse-name-edit)

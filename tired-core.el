@@ -3238,6 +3238,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-run-at-point (command)
   "Run COMMAND in the directory that the row at point stands for."
+  (declare (modes tired-mode))
   (interactive "C")
   (tired-with-directory-at-point (lambda () (call-interactively command))))
 
@@ -3854,6 +3855,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-toggle-auto-revert ()
   "Toggle automatic refresh of the current buffer."
+  (declare (modes tired-mode))
   (interactive)
   (setq-local tired-auto-revert (not tired-auto-revert))
   (tired--sync-watches)
@@ -4122,6 +4124,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-refresh ()
   "Reload the listing from disk and redraw the buffer."
+  (declare (modes tired-mode))
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -4176,6 +4179,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-up-directory ()
   "Open the parent of the current directory."
+  (declare (modes tired-mode))
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -4224,12 +4228,14 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-next-line (&optional arg)
   "Move point ARG lines down and put it inside the name."
+  (declare (modes tired-mode))
   (interactive "^p")
   (tired--line-motion (or arg 1))
   (setq tired--copy-name-absolute nil))
 
 (defun tired-previous-line (&optional arg)
   "Move point ARG lines up and put it inside the name."
+  (declare (modes tired-mode))
   (interactive "^p")
   (tired--line-motion (- (or arg 1)))
   (setq tired--copy-name-absolute nil))
@@ -4260,6 +4266,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-goto-last-entry (&optional count)
   "Move point to the last row, or to line COUNT when given."
+  (declare (modes tired-mode))
   (interactive "P")
   (if (and (integerp count) (> count 1))
       (progn
@@ -4539,6 +4546,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-insert-subdir (&optional directory)
   "Insert target directory children, or only DIRECTORY when given."
+  (declare (modes tired-mode))
   (interactive)
   (if directory
       (progn
@@ -4550,6 +4558,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-remove-subdir ()
   "Remove the inserted children of every target directory."
+  (declare (modes tired-mode))
   (interactive)
   (tired--apply-to-rows-per-branch
    (lambda (entry branch)
@@ -4560,6 +4569,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-expand-file (&optional path)
   "Show target files' sections, or only PATH when given."
+  (declare (modes tired-mode))
   (interactive)
   (if path
       (progn
@@ -4574,6 +4584,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-collapse-file (&optional path)
   "Hide target files' sections, or only PATH when given."
+  (declare (modes tired-mode))
   (interactive)
   (if path
       (progn
@@ -4617,6 +4628,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-toggle-subdir ()
   "Insert, expand or fold the target rows."
+  (declare (modes tired-mode))
   (interactive)
   (let ((row (tired--row-at-point)))
     (if (and (tired-section-p row)
@@ -4666,6 +4678,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-close-fold ()
   "Close the fold that holds the row at point and land on its row."
+  (declare (modes tired-mode))
   (interactive)
   (let ((depth (tired--row-depth-at (point))))
     (unless depth
@@ -4719,6 +4732,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-select-toggle ()
   "Toggle the entry at point in the selection."
+  (declare (modes tired-mode))
   (interactive)
   (let ((entry (tired--row-at-point)))
     (cond
@@ -4733,12 +4747,14 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-select-toggle-next ()
   "Toggle the selection at point, then move to the next line."
+  (declare (modes tired-mode))
   (interactive)
   (tired-select-toggle)
   (forward-line 1))
 
 (defun tired-select-none-at-point ()
   "Remove the entry at point from the selection, then move down."
+  (declare (modes tired-mode))
   (interactive)
   (let ((entry (tired--row-at-point)))
     (cond
@@ -4759,12 +4775,14 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-select-all ()
   "Toggle the selection of every visible entry."
+  (declare (modes tired-mode))
   (interactive)
   (tired--toggle-selection
    (mapcar #'tired-entry-path (tired--visible-entries))))
 
 (defun tired-select-extension ()
   "Add every visible file that shares the extension of point."
+  (declare (modes tired-mode))
   (interactive)
   (let* ((row (tired--row-at-point))
          (path (cond ((tired-entry-p row) (tired-entry-path row))
@@ -4790,12 +4808,14 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-select-none ()
   "Clear the transient selection, the active region and every flag."
+  (declare (modes tired-mode))
   (interactive)
   (tired--clear-flags)
   (tired--clear-selection))
 
 (defun tired-select-invert ()
   "Invert the selection over the visible entries."
+  (declare (modes tired-mode))
   (interactive)
   (tired--set-selection
    (mapcar #'tired-entry-path
@@ -4823,6 +4843,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-narrow-to-selection ()
   "Show only the selected entries and the directories that contain them."
+  (declare (modes tired-mode))
   (interactive)
   (tired--commit-region)
   (unless tired--selection
@@ -4834,12 +4855,14 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-widen ()
   "Show the whole listing again."
+  (declare (modes tired-mode))
   (interactive)
   (tired--set-narrowed nil)
   (tired--redraw))
 
 (defun tired-toggle-narrow ()
   "Narrow the listing to the selection, or widen it."
+  (declare (modes tired-mode))
   (interactive)
   (if tired--narrowed
       (tired-widen)
@@ -4906,6 +4929,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-sort (&optional argument)
   "Cycle the listing through `tired-sort-states', with ARGUMENT as prefix."
+  (declare (modes tired-mode))
   (interactive "P")
   (let ((step (and argument (prefix-numeric-value argument))))
     (cond ((null step) (tired--sort-step 1))
@@ -4914,6 +4938,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-sort-backward ()
   "Cycle the listing through `tired-sort-states' in reverse."
+  (declare (modes tired-mode))
   (interactive)
   (tired--sort-step -1))
 
@@ -4961,6 +4986,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-filter ()
   "Narrow the listing while typing a filter."
+  (declare (modes tired-mode))
   (interactive)
   (unless tired--directory
     (user-error "Not in a Tired buffer"))
@@ -4985,11 +5011,13 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-clear-filter ()
   "Remove the name filter."
+  (declare (modes tired-mode))
   (interactive)
   (tired--apply-filter nil))
 
 (defun tired-toggle-dotfiles ()
   "Toggle the display of entries whose name starts with a dot."
+  (declare (modes tired-mode))
   (interactive)
   (setq tired--hide-dotfiles (not tired--hide-dotfiles))
   ;; A dotfile link ends a chain, so the cached chains follow the toggle.
@@ -4998,6 +5026,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-toggle-hidden ()
   "Toggle the display of entries that `tired-hidden-regexps' hides."
+  (declare (modes tired-mode))
   (interactive)
   (setq tired--show-hidden (not tired--show-hidden))
   ;; A hidden link ends a chain, so the cached chains follow the toggle.
@@ -5006,6 +5035,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-toggle-collapse ()
   "Toggle collapsing of single-entry directory chains in this buffer."
+  (declare (modes tired-mode))
   (interactive)
   (setq-local tired-collapse-single-child
               (not tired-collapse-single-child))
@@ -5023,6 +5053,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-copy-name ()
   "Copy the names of the targets to the kill ring."
+  (declare (modes tired-mode))
   (interactive)
   (tired--copy-targets #'tired--copy-name-value
                        (if tired--copy-name-absolute "path" "name"))
@@ -5042,11 +5073,13 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-copy-path ()
   "Copy the full paths of the targets to the kill ring."
+  (declare (modes tired-mode))
   (interactive)
   (tired--copy-targets #'tired-entry-path "path"))
 
 (defun tired-copy-relative-path ()
   "Copy target paths relative to the shown directory."
+  (declare (modes tired-mode))
   (interactive)
   (let ((directory tired--directory))
     (tired--copy-targets
@@ -5063,6 +5096,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-copy-project-path ()
   "Copy target paths relative to the project root."
+  (declare (modes tired-mode))
   (interactive)
   (let ((root (tired--project-root)))
     (tired--copy-targets
@@ -5108,6 +5142,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-find-file (&optional other-window)
   "Visit the target entries, in another window when OTHER-WINDOW."
+  (declare (modes tired-mode))
   (interactive "P")
   (let* ((row (tired--row-at-point))
          (section-p (and (tired-section-p row)
@@ -5136,6 +5171,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-find-file-literally ()
   "Visit the target entries literally."
+  (declare (modes tired-mode))
   (interactive)
   (let* ((row (tired--row-at-point))
          (targets (or (tired--targets)
@@ -5152,6 +5188,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-find-file-other-window ()
   "Visit the target entries in another window."
+  (declare (modes tired-mode))
   (interactive)
   (tired-find-file t))
 
@@ -5169,6 +5206,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-mouse-find-file-other-window (event)
   "Visit the entry under the mouse click EVENT in another window."
+  (declare (modes tired-mode))
   (interactive "e")
   (let ((row (tired--click-row event)))
     (unless row
@@ -5178,6 +5216,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-mouse-toggle (event)
   "Toggle the row under the mouse double click EVENT."
+  (declare (modes tired-mode))
   (interactive "e")
   (unless (tired--click-row event)
     (user-error "No entry under the mouse"))
@@ -5192,6 +5231,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired-browse-url-of-file (&optional secondary)
   "Display target files in the browser, or the secondary one with SECONDARY."
+  (declare (modes tired-mode))
   (interactive "P")
   (let ((targets (tired--targets)))
     (unless targets

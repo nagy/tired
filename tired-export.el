@@ -210,16 +210,19 @@
 
 (defun tired-export-csv ()
   "Export the targets or the whole view as CSV."
+  (declare (modes tired-mode))
   (interactive)
   (tired--export 'csv))
 
 (defun tired-export-text ()
   "Export the targets or the whole view as aligned plain text."
+  (declare (modes tired-mode))
   (interactive)
   (tired--export 'text))
 
 (defun tired-export-json ()
   "Export the targets or the whole view in the `rclone lsjson' shape."
+  (declare (modes tired-mode))
   (interactive)
   (tired--export 'json))
 

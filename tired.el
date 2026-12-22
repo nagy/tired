@@ -251,6 +251,7 @@
 ;;;###autoload
 (defun tired-magit-status ()
   "Show Magit status for the directory at point."
+  (declare (modes tired-mode))
   (interactive)
   (unless (fboundp 'magit-status)
     (user-error "Magit is not installed"))
@@ -312,6 +313,7 @@
 ;;;###autoload
 (defun tired-compute-sizes (&optional force)
   "Fill the shown directory size cache, recomputing every directory with FORCE."
+  (declare (modes tired-mode))
   (interactive "P")
   (unless tired--directory
     (user-error "Not in a Tired buffer"))

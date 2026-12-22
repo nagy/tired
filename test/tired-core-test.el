@@ -6331,6 +6331,62 @@
       (tired--selection-changed)
       (should (= 1 (tired-test--overlay-count 'tired-selection))))))
 
+(ert-deftest tired-mode-commands-declare-their-modes ()
+  "Listing, export and entry commands are annotated for `tired-mode'."
+  (dolist (command '(tired-run-at-point
+                     tired-toggle-auto-revert
+                     tired-refresh
+                     tired-up-directory
+                     tired-next-line
+                     tired-previous-line
+                     tired-goto-last-entry
+                     tired-insert-subdir
+                     tired-remove-subdir
+                     tired-expand-file
+                     tired-collapse-file
+                     tired-toggle-subdir
+                     tired-close-fold
+                     tired-select-toggle
+                     tired-select-toggle-next
+                     tired-select-none-at-point
+                     tired-select-all
+                     tired-select-extension
+                     tired-select-none
+                     tired-select-invert
+                     tired-narrow-to-selection
+                     tired-widen
+                     tired-toggle-narrow
+                     tired-sort
+                     tired-sort-backward
+                     tired-filter
+                     tired-clear-filter
+                     tired-toggle-dotfiles
+                     tired-toggle-hidden
+                     tired-toggle-collapse
+                     tired-copy-name
+                     tired-copy-path
+                     tired-copy-relative-path
+                     tired-copy-project-path
+                     tired-find-file
+                     tired-find-file-literally
+                     tired-find-file-other-window
+                     tired-mouse-find-file-other-window
+                     tired-mouse-toggle
+                     tired-browse-url-of-file
+                     tired-export-csv
+                     tired-export-text
+                     tired-export-json
+                     tired-magit-status
+                     tired-compute-sizes))
+    (should (equal (command-modes command) '(tired-mode))))
+  (dolist (command '(tired
+                     tired-other-window
+                     tired-project
+                     tired-jump
+                     tired-clear-caches
+                     tired-elements-clear-cache))
+    (should-not (command-modes command))))
+
 (provide 'tired-core-test)
 
 ;;; tired-core-test.el ends here

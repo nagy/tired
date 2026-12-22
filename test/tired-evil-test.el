@@ -375,6 +375,13 @@
     (should-not tired--filter)
     (should (= 5 (length (tired-test--names))))))
 
+(ert-deftest tired-evil-commands-declare-their-modes ()
+  "The evil layer hides its internal mode and annotates its global mode."
+  (skip-unless (require 'evil nil t))
+  (require 'tired-evil)
+  (should-not (commandp 'tired-evil-local-mode))
+  (should (equal (command-modes 'tired-evil-mode) '(tired-mode))))
+
 (provide 'tired-evil-test)
 
 ;;; tired-evil-test.el ends here
