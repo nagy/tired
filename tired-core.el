@@ -647,6 +647,7 @@
   '(("\\.org\\'" . tired-file-sections-org)
     ("\\.el\\'" . tired-file-sections-elisp)
     ("\\.rs\\'" . tired-file-sections-rust)
+    ("\\.blood\\'" . tired-file-sections-blood)
     ("\\.go\\'" . tired-file-sections-go)
     ("\\.pyi?\\'" . tired-file-sections-python)
     ("\\.\\(?:md\\|markdown\\)\\'" . tired-file-sections-markdown)
@@ -1705,7 +1706,9 @@
   (declare (side-effect-free t))
   (list time size handler
         (and (eq handler 'tired-file-sections-python)
-             tired-python-section-depth)))
+             tired-python-section-depth)
+        (and (eq handler 'tired-file-sections-blood)
+             (fboundp 'blood-ts-mode))))
 
 (defun tired--section-cache-p (cached key)
   "Return non-nil when CACHED holds the sections that KEY describes."
@@ -1713,7 +1716,8 @@
   (and (equal (car cached) (car key))
        (equal (nth 1 cached) (nth 1 key))
        (eq (nth 2 cached) (nth 2 key))
-       (equal (nth 3 cached) (nth 3 key))))
+       (equal (nth 3 cached) (nth 3 key))
+       (equal (nth 4 cached) (nth 4 key))))
 
 (defun tired--section-attributes (path)
   "Return the attributes of PATH, following a symbolic link to its target."
