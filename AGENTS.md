@@ -140,6 +140,10 @@ through optional nixos.el.
   `tired--selection` and `tired--narrowed` only through their setters.  A
   region over a section reaches its file through `tired--display-entry-table`.
 
+- A tree-sitter spec's `:require` library and `:mode` are optional: the walker
+  requires the library with NOERROR and calls the mode only when bound, so a
+  missing mode leaves plain labels and no warning.
+
 - A section names a parent through `:parent`; `tired--section-rows` builds depth
   and fold chain from that line.  Set it only where rows leave source order (Go
   methods/types); tree-sitter handlers keep `:level` and name no parent.  A

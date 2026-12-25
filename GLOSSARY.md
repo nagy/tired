@@ -291,7 +291,9 @@ _Avoid_: Parser, provider, extractor
 A plist that names the tree-sitter language, mode, node types and
 container types that `tired--treesit-sections` uses to build the
 sections of one language.  It may also name a filter, a label, level
-or line function, and a depth cap.
+or line function, and a depth cap.  The mode and its library are
+optional; without them the walker still builds sections from the
+grammar.
 _Avoid_: Config, node table, grammar rule
 
 **Synthetic line**:

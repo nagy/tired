@@ -515,6 +515,108 @@
                              sections)
                      '("const LIMIT" "static NAME"))))))
 
+(ert-deftest tired-sections-of-a-blood-file ()
+  "A Blood file lists items and nests trait, impl and service items."
+  (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'blood t)))
+  (tired-test--with-fixture
+    (tired-test--write "main.blood"
+                        (concat "namespace demo.app\n\n"
+                                "@derive(Clone)\npub struct Point<T> {\n    x: T\n}\n\n"
+                                "trait Show {\n    fn show(self: Self) -> str;\n}\n\n"
+                                "impl<T> Show for Point<T> {\n"
+                                "    fn show(self: Self) -> str { \"x\" }\n}\n\n"
+                                "service Greeter {\n"
+                                "    fn greet(name: str) -> str { name }\n}\n\n"
+                                "pub fn main() -> u8 { 0 }\n\n"
+                                "test \"adds numbers\" {\n"
+                                "    assert main() == 0\n}\n"))
+    (tired root)
+    (tired-test--goto "main.blood")
+    (tired-toggle-subdir)
+    (should (equal (tired-test--sections)
+                   '(("namespace demo.app" . 1)
+                     ("struct Point" . 1)
+                     ("trait Show" . 1)
+                     ("fn show" . 2)
+                     ("impl<T> Show for Point<T>" . 1)
+                     ("fn show" . 2)
+                     ("service Greeter" . 1)
+                     ("fn greet" . 2)
+                     ("fn main" . 1)
+                     ("test \"adds numbers\"" . 1))))))
+
+(ert-deftest tired-blood-section-labels-take-the-keyword-face ()
+  "A Blood label paints its prefix as a keyword when no mode fontifies."
+  (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'blood t)))
+  (tired-test--with-fixture
+    (tired-test--write "main.blood" "pub fn main() -> u8 { 0 }\n")
+    (let* ((path (expand-file-name "main.blood" root))
+           (label (tired-section-label (car (tired-file-sections path)))))
+      (should (equal (substring-no-properties label) "fn main"))
+      (should (eq (get-text-property 0 'face label)
+                  'font-lock-keyword-face)))))
+
+(ert-deftest tired-blood-section-labels-drop-head-noise ()
+  "A Blood label skips attributes, pins and comments and keeps a dotted name."
+  (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'blood t)))
+  (tired-test--with-fixture
+    (tired-test--write "forms.blood"
+                        (concat "namespace demo.// c\napp;\n\n"
+                                "@#abc pub fn pinned() {}\n\n"
+                                "@derive(Clone)\n// why\npub fn f() {}\n\n"
+                                "fn // afterkw\nh() {}\n\n"
+                                "pub struct demo.// c\nPoint<T> { x: T }\n\n"
+                                "impl Show // c\nfor Point<T> {}\n"))
+    (let ((labels (mapcar (lambda (section)
+                            (substring-no-properties
+                             (tired-section-label section)))
+                          (tired-file-sections
+                           (expand-file-name "forms.blood" root)))))
+      (should (equal labels
+                     '("namespace demo.app"
+                       "fn pinned"
+                       "fn f"
+                       "fn h"
+                       "struct demo.Point"
+                       "impl Show for Point<T>"))))))
+
+(ert-deftest tired-treesit-spec-skips-a-missing-mode ()
+  "A spec whose mode library is absent still yields sections."
+  (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'rust t)))
+  (tired-test--with-fixture
+    (tired-test--write "lib.rs" "fn main() {}\n")
+    (let* ((path (expand-file-name "lib.rs" root))
+           (spec (plist-put (plist-put (copy-sequence tired--rust-section-spec)
+                                       :require 'tired-test--missing-mode)
+                            :mode 'tired-test--missing-mode))
+           (tired-file-handlers
+            (list (cons "\\.rs\\'"
+                        (lambda (_path)
+                          (tired--treesit-sections spec))))))
+      (let ((label (tired-section-label
+                    (car (tired-file-sections path)))))
+        (should (equal (substring-no-properties label) "fn main"))
+        (should (eq (get-text-property 0 'face label)
+                    'font-lock-keyword-face))))))
+
+(ert-deftest tired-treesit-spec-calls-an-available-mode ()
+  "A spec calls its mode when the symbol is bound."
+  (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'rust t)))
+  (tired-test--with-fixture
+    (tired-test--write "lib.rs" "fn main() {}\n")
+    (let ((called nil)
+          (path (expand-file-name "lib.rs" root)))
+      (cl-letf (((symbol-function 'tired-test--mode)
+                 (lambda () (setq called t))))
+        (let* ((spec (plist-put (copy-sequence tired--rust-section-spec)
+                                :mode 'tired-test--mode))
+               (tired-file-handlers
+                (list (cons "\\.rs\\'"
+                            (lambda (_path)
+                              (tired--treesit-sections spec))))))
+          (should (tired-file-sections path))
+          (should called))))))
+
 (ert-deftest tired-sections-of-a-markdown-file ()
   "A Markdown file lists ATX and setext headings and skips code fences."
   (skip-unless (and (require 'treesit nil t)
@@ -916,6 +1018,29 @@
                          (lambda (_path) '((:label "second" :line 1)))))))
         (should (equal (mapcar #'tired-section-label (tired-file-sections path))
                        '("second")))))))
+
+(ert-deftest tired-blood-section-cache-follows-the-mode ()
+  "A Blood file parses again when the optional mode becomes available."
+  (skip-unless (and (require 'treesit nil t) (treesit-ready-p 'blood t)))
+  (tired-test--with-fixture
+    (tired-test--write "main.blood" "pub fn main() {}\n")
+    (let* ((path (expand-file-name "main.blood" root))
+           (calls 0)
+           (call (symbol-function 'tired--call-handler)))
+      (tired root)
+      (cl-letf (((symbol-function 'tired--call-handler)
+                 (lambda (handler path)
+                   (setq calls (1+ calls))
+                   (funcall call handler path))))
+        (cl-letf (((symbol-function 'blood-ts-mode) nil))
+          (tired-file-sections path)
+          (tired-file-sections path)
+          (should (= calls 1)))
+        (cl-letf (((symbol-function 'blood-ts-mode) #'ignore))
+          (tired-file-sections path)
+          (should (= calls 2))
+          (tired-file-sections path)
+          (should (= calls 2)))))))
 
 (ert-deftest tired-section-cache-follows-the-python-depth ()
   "A new depth cap reaches a Python file that did not change."

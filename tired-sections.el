@@ -22,9 +22,9 @@
 ;;; Commentary:
 
 ;; The section handlers that turn one file into `tired-section'
-;; structs: Org, Emacs Lisp, Rust, Python, Go, Markdown, Cargo, SQLite,
-;; Parquet, PMTiles and tar.  The framework that calls a handler stays in
-;; `tired-core', so a new handler costs one rule in
+;; structs: Org, Emacs Lisp, Rust, Blood, Python, Go, Markdown, Cargo,
+;; SQLite, Parquet, PMTiles and tar.  The framework that calls a handler
+;; stays in `tired-core', so a new handler costs one rule in
 ;; `tired-file-handlers'.
 ;;
 ;; A handler receives the file name, runs in a temporary buffer, selects
@@ -39,7 +39,10 @@
 ;; - A label takes its faces from the fontified buffer, so a handler
 ;;   calls `font-lock-ensure' after it selects its mode.  Without that
 ;;   call a tree-sitter buffer holds no face and every row falls back to
-;;   the section face.
+;;   the section face.  The mode and its library are optional: the walker
+;;   requires the library with NOERROR, calls the mode only when it is
+;;   bound and creates the parser when the mode leaves none, so a missing
+;;   mode package leaves plain names with a keyword prefix.
 ;; - `treesit-node-text' keeps the buffer text properties unless the
 ;;   second argument is non-nil.  Leave the argument out for a label and
 ;;   pass t for a key that a comparison or a column measurement reads.
@@ -64,11 +67,17 @@
 ;; - A handler with no real line gives each section a distinct synthetic
 ;;   `:line' and an `:action', because fold state and the point restore
 ;;   key on (PATH . LINE).
-;; - A Rust, Go or Python row repeats the prefix of its source line.
-;;   `tired--treesit-keyword-text' copies that prefix and paints each
-;;   part that the major mode left plain, so a buffer that fontifies
+;; - A Rust, Blood, Go or Python row repeats the prefix of its source
+;;   line.  `tired--treesit-keyword-text' copies that prefix and paints
+;;   each part that the major mode left plain, so a buffer that fontifies
 ;;   nothing still shows a keyword.  `tired--rust-prefix-start' skips a
-;;   visibility modifier, so `pub' never widens a row.
+;;   visibility modifier, so `pub' never widens a row.  A Blood row joins
+;;   every `name' child, so a dotted name stays whole and a comment
+;;   between parts stays out, and `tired--blood-kept-text' drops
+;;   attributes, pins, visibility and comments from the source span.  A
+;;   Blood impl label ends at its type field, because the grammar gives
+;;   an impl no body field; a namespace label joins its keyword and name
+;;   children, so a comment and the optional semicolon stay out.
 ;; - A decorated Python definition starts at its first decorator, both
 ;;   in the label and in the line that RET visits, through the `:line'
 ;;   key of a tree-sitter spec.  A Python walk caps at
@@ -148,6 +157,8 @@
 (declare-function treesit-node-parent "treesit" (node))
 (declare-function treesit-node-text "treesit" (node &optional no-propertize))
 (declare-function treesit-node-type "treesit" (node))
+(declare-function treesit-parser-create "treesit"
+                  (language &optional buffer no-reuse tag))
 (declare-function treesit-ready-p "treesit" (language &optional quiet))
 (declare-function sqlite-available-p "sqlite.c" nil)
 (declare-function sqlite-close "sqlite.c" (db))
@@ -307,22 +318,26 @@
           (setq position end))))
     (string-trim (apply #'concat (nreverse parts)))))
 
+(defun tired--treesit-keyword-propertize (text)
+  "Return TEXT with `font-lock-keyword-face' on its unfaced parts."
+  (when (and text (> (length text) 0))
+    (let ((position 0)
+          (size (length text)))
+      (while (< position size)
+        (let ((next (or (next-single-property-change position 'face
+                                                     text size)
+                        size)))
+          (unless (get-text-property position 'face text)
+            (add-text-properties position next
+                                 '(face font-lock-keyword-face)
+                                 text))
+          (setq position next))))
+    text))
+
 (defun tired--treesit-keyword-text (start end)
   "Return the source text from START to END as a keyword prefix."
-  (let ((text (tired--treesit-collapse-space (buffer-substring start end))))
-    (when (> (length text) 0)
-      (let ((position 0)
-            (size (length text)))
-        (while (< position size)
-          (let ((next (or (next-single-property-change position 'face
-                                                       text size)
-                          size)))
-            (unless (get-text-property position 'face text)
-              (add-text-properties position next
-                                   '(face font-lock-keyword-face)
-                                   text))
-            (setq position next))))
-      text)))
+  (tired--treesit-keyword-propertize
+   (tired--treesit-collapse-space (buffer-substring start end))))
 
 (defun tired--treesit-prefixed-label (prefix name)
   "Return PREFIX and NAME as one label, separated by a space."
@@ -375,6 +390,112 @@
     :containers ("impl_item" "mod_item" "trait_item")
     :label tired--rust-section-label)
   "Tree-sitter section spec for a Rust file.")
+
+(defconst tired--blood-label-skip-types
+  '("attribute" "pin" "visibility" "line_comment" "doc_comment")
+  "Blood node types whose text stays out of a section label.")
+
+(defun tired--blood-skip-spans (node start end)
+  "Return spans under NODE between START and END that a label drops."
+  (declare (side-effect-free t))
+  (let (spans)
+    (dolist (child (treesit-node-children node))
+      (let ((child-start (treesit-node-start child))
+            (child-end (treesit-node-end child)))
+        (when (and (< child-start end) (> child-end start))
+          (if (member (treesit-node-type child)
+                      tired--blood-label-skip-types)
+              (push (cons child-start child-end) spans)
+            (dolist (span (tired--blood-skip-spans child start end))
+              (push span spans))))))
+    spans))
+
+(defun tired--blood-kept-text (node start end)
+  "Return the collapsed text of NODE from START to END without noise."
+  (let ((position start)
+        (parts nil))
+    (dolist (span (sort (tired--blood-skip-spans node start end)
+                        (lambda (a b) (< (car a) (car b)))))
+      (when (< position (car span))
+        (push (buffer-substring position (car span)) parts))
+      (setq position (max position (cdr span))))
+    (when (< position end)
+      (push (buffer-substring position end) parts))
+    (let ((text (tired--treesit-collapse-space
+                 (apply #'concat (nreverse parts)))))
+      (unless (string-empty-p text) text))))
+
+(defun tired--blood-prefix-text (node start end)
+  "Return the keyword-faced text of NODE from START to END without noise."
+  (tired--treesit-keyword-propertize
+   (tired--blood-kept-text node start end)))
+
+(defun tired--blood-name-fields (node)
+  "Return the name field children of NODE in order."
+  (declare (side-effect-free t))
+  (let (fields)
+    (dolist (child (treesit-node-children node))
+      (when (equal (treesit-node-field-name child) "name")
+        (push child fields)))
+    (nreverse fields)))
+
+(defun tired--blood-namespace-label (node kind)
+  "Return the label for the Blood namespace NODE of KIND."
+  (let ((children (seq-remove
+                   (lambda (child)
+                     (let ((type (treesit-node-type child)))
+                       (or (member type tired--blood-label-skip-types)
+                           (equal type ";"))))
+                   (treesit-node-children node))))
+    (if (cdr children)
+        (tired--treesit-prefixed-label
+         (tired--treesit-keyword-propertize
+          (tired--treesit-collapse-space
+           (treesit-node-text (car children))))
+         (mapconcat #'treesit-node-text (cdr children) ""))
+      (tired--treesit-keyword-string kind))))
+
+(defun tired--blood-section-label (node kind)
+  "Return the label for the Blood NODE of KIND."
+  (let ((start (treesit-node-start node))
+        (type (treesit-node-type node)))
+    (cond
+     ((equal type "namespace_item")
+      (tired--blood-namespace-label node kind))
+     ((equal type "impl_item")
+      (if-let* ((target (treesit-node-child-by-field-name node "type"))
+                (prefix (tired--blood-prefix-text
+                         node start (treesit-node-end target))))
+          prefix
+        (tired--treesit-keyword-string kind)))
+     (t
+      (if-let* ((fields (tired--blood-name-fields node))
+                (prefix (tired--blood-prefix-text
+                         node start (treesit-node-start (car fields))))
+                (name (mapconcat #'treesit-node-text fields "")))
+          (tired--treesit-prefixed-label prefix name)
+        (tired--treesit-keyword-string kind))))))
+
+(defconst tired--blood-section-spec
+  '(:language blood
+    :mode blood-ts-mode
+    :require blood-ts-mode
+    :kinds (("fn_item" . function)
+            ("struct_item" . struct)
+            ("enum_item" . enum)
+            ("trait_item" . trait)
+            ("impl_item" . impl)
+            ("type_item" . type)
+            ("const_item" . const)
+            ("service_item" . service)
+            ("layer_item" . layer)
+            ("bundle_item" . bundle)
+            ("namespace_item" . namespace)
+            ("test_item" . test))
+    :containers ("impl_item" "trait_item" "service_item"
+                 "layer_item" "bundle_item")
+    :label tired--blood-section-label)
+  "Tree-sitter section spec for a Blood file.")
 
 (defconst tired--markdown-section-spec
   '(:language markdown
@@ -462,12 +583,16 @@
         (treesit-auto-install-grammar nil))
     (when (and (treesit-available-p) (treesit-ready-p language t))
       (when-let* ((library (plist-get spec :require)))
-        (require library))
+        (require library nil t))
       (when-let* ((mode (plist-get spec :mode)))
-        (delay-mode-hooks (funcall mode)))
+        (when (fboundp mode)
+          (delay-mode-hooks (funcall mode))))
       ;; Fontify the whole buffer once, so every label below can copy
       ;; the faces of its source text.
       (font-lock-ensure)
+      ;; A mode that is absent leaves no parser, so create one and reuse
+      ;; any that the mode already made.
+      (treesit-parser-create language)
       (when-let* ((root (treesit-buffer-root-node language)))
         (tired--treesit-walk root spec 0)))))
 
@@ -493,6 +618,10 @@
 (defun tired-file-sections-rust (_path)
   "Return the items of the current Rust buffer as section plists."
   (tired--treesit-sections tired--rust-section-spec))
+
+(defun tired-file-sections-blood (_path)
+  "Return the items of the current Blood buffer as section plists."
+  (tired--treesit-sections tired--blood-section-spec))
 
 (defun tired-file-sections-markdown (_path)
   "Return the headings of the current Markdown buffer as section plists."

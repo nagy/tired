@@ -32,6 +32,18 @@
 
       perSystem =
         { pkgs, config, ... }:
+        let
+          tree-sitter-blood = pkgs.tree-sitter.buildGrammar {
+            language = "blood";
+            version = "0-unstable-2026-12-22";
+            src = pkgs.fetchFromGitHub {
+              owner = "anomalyco";
+              repo = "tree-sitter-blood";
+              rev = "53868306130cb4039580b2d12bf9d57684f93ab8";
+              hash = "sha256-5QUow1++wPsIuoDDuCIO/WQfLENPzgGqlgAFRE8BxIc=";
+            };
+          };
+        in
         {
           # Version, description, licence, homepage and maintainers come from
           # the header of tired.el.  The ERT suite runs inside the package
@@ -46,9 +58,9 @@
             # no dependency, and a user runs whatever grammars their Emacs
             # already carries.  Evil has to byte-compile tired-evil.el and the
             # suite tests its key bindings; a handler whose grammar is missing
-            # returns no sections, so the grammar is what keeps the Rust, Go,
-            # Markdown, Python and TOML tests from skipping.  The aggregated
-            # form is the only one a wrapped Emacs can see.
+            # returns no sections, so the grammar is what keeps the Rust, Blood,
+            # Go, Markdown, Python and TOML tests from skipping.  The
+            # aggregated form is the only one a wrapped Emacs can see.
             buildRequires = [
               pkgs.emacsPackages.evil
               (pkgs.emacsPackages.treesit-grammars.with-grammars (grammars: [
@@ -58,6 +70,7 @@
                 grammars.tree-sitter-markdown-inline
                 grammars.tree-sitter-python
                 grammars.tree-sitter-toml
+                tree-sitter-blood
               ]))
             ];
 

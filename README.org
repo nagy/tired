@@ -4,9 +4,9 @@
 
 Tired is a tree-oriented directory editor for Emacs.  It combines Dired-like file
 operations with expandable directory trees and structured outlines of files.  A listing
-can show Org headings, Emacs Lisp forms, Rust, Python and Go definitions, SQLite tables,
-Parquet schemas, PMTiles vector layers, tar members, and more, next to the files that hold
-them.
+can show Org headings, Emacs Lisp forms, Rust, Blood, Python and Go definitions, SQLite
+tables, Parquet schemas, PMTiles vector layers, tar members, and more, next to the files
+that hold them.
 
 Tired requires Emacs 31.1 or later.
 
@@ -14,8 +14,8 @@ Tired requires Emacs 31.1 or later.
 
 - Expand directories in place, one level at a time, and collapse a single-child directory
   chain into one row
-- Expand a file into a navigable outline: Org, Emacs Lisp, Rust, Python, Go, Markdown,
-  Cargo, SQLite, Parquet, PMTiles, KiCad schematics and tar archives
+- Expand a file into a navigable outline: Org, Emacs Lisp, Rust, Blood, Python, Go,
+  Markdown, Cargo, SQLite, Parquet, PMTiles, KiCad schematics and tar archives
 - Select files, act on the region, and copy, move, rename, delete, create or edit names
   without a confirmation prompt
 - Delay deletion, keep removed and replaced paths in a session trash, and undo or redo a
@@ -47,6 +47,7 @@ Some features use an optional program or library:
 |-------------------------------+----------------------------------|
 | Evil bindings                 | =evil=                             |
 | Rust, Python, Go and Markdown | The matching tree-sitter grammar |
+| Blood sections                | The Blood tree-sitter grammar    |
 | Cargo sections                | The TOML tree-sitter grammar     |
 | SQLite sections               | Emacs built with SQLite support  |
 | =tired-magit-status=            | =magit=                            |
@@ -54,7 +55,8 @@ Some features use an optional program or library:
 | Large gzip PMTiles metadata   | =gzip= on =exec-path=                |
 
 A missing tree-sitter grammar leaves the file row plain.  The rest of the listing stays
-available.
+available.  A tree-sitter major mode package is optional too: a missing mode leaves the
+section labels plain and keeps the keyword face of the prefix.
 
 * Quick start
 
@@ -685,8 +687,8 @@ never starts a comment, and a blank line stays out.  A Parquet file counts the r
 footer: the dissector reads the last eight bytes, then the start of the footer, and stops
 at the row count.  It reads no data page, so a page codec such as ZSTD never reaches the
 number, and two range reads fill the cell.  Every other file with a handler counts through
-that handler: Org top-level headings, Emacs Lisp top-level forms, Rust and Python items,
-Cargo tables, SQLite tables and views, and PMTiles vector layers.  A file without a
+that handler: Org top-level headings, Emacs Lisp top-level forms, Rust, Blood and Python
+items, Cargo tables, SQLite tables and views, and PMTiles vector layers.  A file without a
 handler keeps an empty cell, and so does a remote path, because every read there costs a
 network round trip.
 
@@ -1164,7 +1166,7 @@ Press =TAB= on a file row to show the sections that a handler extracts from that
 with child sections folds on =TAB=.  A fold hides the rows that the section holds, and no
 row that sits outside it, so a method stays visible when a function above it folds.
 
-Twelve handlers ship with the package:
+Thirteen handlers ship with the package:
 
 - Org (=.org=) :: Every heading, indented by its outline level, colored as =org-mode=
   colors the title.
@@ -1175,6 +1177,12 @@ Twelve handlers ship with the package:
   statics and macros, with the methods of an impl block nested under it.  The row repeats
   the source prefix, so a function reads =fn= or =async fn=, and each word carries the
   face of its source.
+- Blood (=.blood=) :: Functions, structs, enums, traits, impl blocks, services, layers,
+  bundles, types, constants, namespaces and tests, with the items that a trait, impl
+  block or service holds nested under it.  The row drops attributes and visibility, so a
+  function reads =fn=, and repeats the source prefix.  The =blood-ts-mode= package is
+  optional: when it is installed the label keeps its source faces; without it the prefix
+  takes =font-lock-keyword-face=.
 - Go (=.go=) :: Functions, methods, types, constants and variables.  A method indents
   under the type that the file declares above it, and folds with that type even when a
   function sits between the two rows.  A declaration inside a function body stays out.
@@ -1221,12 +1229,15 @@ section visits the binary file at a line that has no meaning.
 heading and its children show.  Use =C-x n w= to widen it again.  Set
 =tired-org-narrow-on-open= to =nil= to keep the whole file visible.
 
-The Rust, Python, Go, Markdown and Cargo handlers share one tree-sitter walker.  A
+The Rust, Blood, Python, Go, Markdown and Cargo handlers share one tree-sitter walker.  A
 language contributes a spec of node types and fields, so a new grammar costs one entry.  A
 spec may also name a filter, a label function, a level function, a line function and a
 depth cap, so the Go handler keeps a declaration inside a function body out and indents a
 method under its own type, and the Python handler starts a decorated def at its first
-decorator.
+decorator.  The mode and the library behind it in a spec are optional: the walker requires
+the library only when it exists and calls the mode only when it is bound, so a grammar
+still yields sections without its major mode package.  The section cache follows the
+availability of Blood's optional mode, so a mode loaded later re-parses the file.
 
 Set =tired-python-section-depth= to a nesting level to shorten the Python outline.  A
 top-level class or def sits at level zero.  A member of a class, or a def inside a def,
@@ -1291,19 +1302,20 @@ A =:label= may carry text properties.  A handler that fontifies its buffer retur
 propertized label, and Tired keeps the faces of it and drops every other property, so a
 key map or an =invisible= flag of the source never disturbs a row.  A part of the label
 without a source face takes the face of its section kind, so the padding of a Cargo row
-still shows the section color.  A Rust, Go or Python row takes its prefix from the source
-text, so an async function reads =async fn fetch=, a Python row reads =async def fetch= or
-=@property def prop=, and a Go method reads =func (c *Config) Label=, and each prefix
-keeps the face that the major mode gave its keyword.  A visibility modifier of Rust stays
-out, so =pub= never widens a row.  A prefix with no source face at all takes
-=font-lock-keyword-face=, and a kind word that the source does not hold, such as the
+still shows the section color.  A Rust, Blood, Go or Python row takes its prefix from the
+source text, so an async function reads =async fn fetch=, a Python row reads
+=async def fetch= or =@property def prop=, and a Go method reads
+=func (c *Config) Label=, and each prefix keeps the face that the major mode gave its
+keyword.  A visibility modifier of Rust stays out, and so do the attributes and
+visibility of Blood, so =pub= never widens a row.  A prefix with no source face at all
+takes =font-lock-keyword-face=, and a kind word that the source does not hold, such as the
 =type= of a Go type spec, carries that face too.  Every handler that reads source text
 fontifies its buffer for this reason: =emacs-lisp-mode= for a =defun= row, =org-mode= for
-a heading, and a tree-sitter mode for Rust, Python, Go, Markdown and Cargo.  A database
-has no source text, so its rows stay plain.
+a heading, and a tree-sitter mode for Rust, Blood, Python, Go, Markdown and Cargo when
+that mode package is available.  A database has no source text, so its rows stay plain.
 
-The Rust, Python, Go, Markdown and Cargo handlers call =font-lock-ensure= once per parse,
-so the faces come from the same major mode that a visitor uses.
+The Rust, Blood, Python, Go, Markdown and Cargo handlers call =font-lock-ensure= once per
+parse, so the faces come from the same major mode that a visitor uses.
 
 The Emacs Lisp handler leaves a =declare-function= form out of the listing, because that
 form speaks to the byte compiler alone.  The form still holds its lines in the file, so
