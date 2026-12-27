@@ -616,6 +616,46 @@ null and name table sections; :class, 32 or 64; :endian, `little' or
   (declare (indent 1) (debug t))
   `(tired-test--write-bytes ,name (tired-test--elf-content ,@args)))
 
+;;; WebAssembly
+
+(defun tired-test--wasm-uleb (value)
+  "Return VALUE encoded as an unsigned LEB128 byte string."
+  (let (bytes)
+    (while (>= value 128)
+      (push (logior 128 (logand value 127)) bytes)
+      (setq value (ash value -7)))
+    (push value bytes)
+    (apply #'unibyte-string (nreverse bytes))))
+
+(defun tired-test--wasm-content (&rest sections)
+  "Return WebAssembly bytes from SECTIONS.
+Each section is a plist with :id and an optional :payload string.
+A :name adds the name prefix of a custom section, and :count prepends
+the ULEB vector count of the payload."
+  (apply #'concat
+         (unibyte-string 0 ?a ?s ?m 1 0 0 0)
+         (mapcar
+          (lambda (section)
+            (let ((payload (or (plist-get section :payload) ""))
+                  (name (plist-get section :name))
+                  (count (plist-get section :count)))
+              (when name
+                (setq payload
+                      (concat (tired-test--wasm-uleb (length name))
+                              name payload)))
+              (when count
+                (setq payload
+                      (concat (tired-test--wasm-uleb count) payload)))
+              (concat (unibyte-string (plist-get section :id))
+                      (tired-test--wasm-uleb (length payload))
+                      payload)))
+          sections)))
+
+(defmacro tired-test--wasm-write (name &rest sections)
+  "Write WebAssembly NAME inside `root' from SECTIONS."
+  (declare (indent 1) (debug t))
+  `(tired-test--write-bytes ,name (tired-test--wasm-content ,@sections)))
+
 ;;; PMTiles
 
 (defun tired-test--pmtiles-le64 (value)

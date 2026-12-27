@@ -5,8 +5,8 @@
 Tired is a tree-oriented directory editor for Emacs.  It combines Dired-like file
 operations with expandable directory trees and structured outlines of files.  A listing
 can show Org headings, Emacs Lisp forms, Rust, Blood, Python and Go definitions, SQLite
-tables, Parquet schemas, PMTiles vector layers, tar members, and more, next to the files
-that hold them.
+tables, Parquet schemas, PMTiles vector layers, WebAssembly sections, tar members, and
+more, next to the files that hold them.
 
 Tired requires Emacs 31.1 or later.
 
@@ -15,7 +15,7 @@ Tired requires Emacs 31.1 or later.
 - Expand directories in place, one level at a time, and collapse a single-child directory
   chain into one row
 - Expand a file into a navigable outline: Org, Emacs Lisp, Rust, Blood, Python, Go,
-  Markdown, Cargo, SQLite, Parquet, PMTiles, KiCad schematics and tar archives
+  Markdown, Cargo, SQLite, Parquet, PMTiles, WebAssembly, KiCad schematics and tar archives
 - Select files, act on the region, and copy, move, rename, delete, create or edit names
   without a confirmation prompt
 - Delay deletion, keep removed and replaced paths in a session trash, and undo or redo a
@@ -71,8 +71,9 @@ A two-minute tour:
 
 1. Move with =n= and =p=.  Press =TAB= on a directory to insert its children, and =TAB= again to
    remove them.  Press =^= to open the parent directory.
-2. Press =TAB= on an Org, Emacs Lisp, source, SQLite, Parquet, PMTiles or archive file to
-   show its sections.  The rows below are an example, not a separate outline buffer:
+2. Press =TAB= on an Org, Emacs Lisp, source, SQLite, Parquet, PMTiles, WebAssembly or
+   archive file to show its sections.  The rows below are an example, not a separate
+   outline buffer:
 
    #+begin_src text
    notes.org
@@ -688,9 +689,9 @@ footer: the dissector reads the last eight bytes, then the start of the footer, 
 at the row count.  It reads no data page, so a page codec such as ZSTD never reaches the
 number, and two range reads fill the cell.  Every other file with a handler counts through
 that handler: Org top-level headings, Emacs Lisp top-level forms, Rust, Blood and Python
-items, Cargo tables, SQLite tables and views, and PMTiles vector layers.  A file without a
-handler keeps an empty cell, and so does a remote path, because every read there costs a
-network round trip.
+items, Cargo tables, SQLite tables and views, PMTiles vector layers and WebAssembly
+sections.  A file without a handler keeps an empty cell, and so does a remote path,
+because every read there costs a network round trip.
 
 A section row prints the number that its handler read for it, because a section is not a
 file and a count of files never reaches it.  The SQLite handler fills that number: a table
@@ -1166,7 +1167,7 @@ Press =TAB= on a file row to show the sections that a handler extracts from that
 with child sections folds on =TAB=.  A fold hides the rows that the section holds, and no
 row that sits outside it, so a method stays visible when a function above it folds.
 
-Fourteen handlers ship with the package:
+Fifteen handlers ship with the package:
 
 - Org (=.org=) :: Every heading, indented by its outline level, colored as =org-mode=
   colors the title.
@@ -1213,6 +1214,12 @@ Fourteen handlers ship with the package:
   header table and section name table alone, so a large executable or library never
   enters memory.  Both 32-bit and 64-bit files and both byte orders work.  The magic
   prefix selects an extensionless executable too.
+- WebAssembly (=.wasm= or magic) :: Every section, with its name and element count when
+  the section carries one, and its payload size in the Size column.  A custom section
+  prints its own name with a =custom:= prefix.  The reader walks the section headers
+  alone, so a large module never enters memory.  Core version 1 modules work, component
+  binaries stay out, and a =.cwasm= file from an AOT compiler is ELF, so the ELF handler
+  claims it.  The magic prefix selects an extensionless module too.
 - Cargo (=Cargo.toml=) :: The =features=, =dependencies=, =dev-dependencies= and
   =build-dependencies= tables, with their entries one level deeper.  A key and a version
   carry the face of their source.
@@ -1225,13 +1232,13 @@ Fourteen handlers ship with the package:
 
 =RET= on a section row visits the file at the section line.  A section row leaves the
 date and the mode empty, and fills the Size column only when its handler supplies a byte
-size: an ELF row shows its section size.  The SQLite and Parquet handlers fill their
-section
+size: an ELF row shows its section size and a WebAssembly row its payload size.  The
+SQLite and Parquet handlers fill their section
 rows' Elements cell with a row count, the row count of the table and the row count of the
-file, a PMTiles file row counts its vector layers, and an ELF file row counts its sections
-through the section fallback.  A SQLite section opens the table in =sqlite-mode=
-instead, because a database has no lines, and a Parquet, PMTiles or ELF section visits
-the binary file at a line that has no meaning.
+file, a PMTiles file row counts its vector layers, and an ELF or WebAssembly file row
+counts its sections through the section fallback.  A SQLite section opens the table in
+=sqlite-mode= instead, because a database has no lines, and a Parquet, PMTiles, ELF or
+WebAssembly section visits the binary file at a line that has no meaning.
 
 =RET= on an org heading also narrows the visited buffer to that subtree, so only the
 heading and its children show.  Use =C-x n w= to widen it again.  Set
@@ -1300,18 +1307,20 @@ The variable =tired-section-path-handlers= names the handlers that read the file
 name alone.  Every other handler runs in a buffer that the framework filled with the file
 contents, because the tree-sitter modes, Org and Emacs Lisp parse that buffer.  A handler
 that reads a range of the file itself belongs in the list, so a large file costs neither
-the copy nor the memory.  The Parquet, PMTiles and ELF handlers ship in it: Parquet reads
-the eight byte tail and the footer at the end of the file, PMTiles reads the 127-byte
-header and the metadata range that the header names, and ELF reads the header, section
-table and name table.  A 41 megabyte Parquet file costs a millisecond and no buffer,
-where the copy alone would cost a third of a second and 41 megabytes.
+the copy nor the memory.  The Parquet, PMTiles, ELF and WebAssembly handlers ship in it:
+Parquet reads the eight byte tail and the footer at the end of the file, PMTiles reads
+the 127-byte header and the metadata range that the header names, ELF reads the header,
+section table and name table, and WebAssembly reads the section headers.  A 41 megabyte
+Parquet file costs a millisecond and no buffer, where the copy alone would cost a third
+of a second and 41 megabytes.
 
 The variable =tired-file-magic-handlers= maps a magic byte prefix to a handler for a file
-that no filename rule claims.  It ships with the ELF magic and the ELF handler, so an
-extensionless executable expands without a filename rule.  A redraw checks filename
-rules alone, so a listing opens no unclaimed file; the magic lookup runs on expansion,
-toggle and the Elements fallback, reads regular files alone and caches the first bytes
-per path.  A refresh, =tired-clear-caches= or a changed option list drops the cache.
+that no filename rule claims.  It ships with the ELF and WebAssembly magic and their
+handlers, so an extensionless executable or module expands without a filename rule.  A
+redraw checks filename rules alone, so a listing opens no unclaimed file; the magic
+lookup runs on expansion, toggle and the Elements fallback, reads regular files alone
+and caches the first bytes per path.  A refresh, =tired-clear-caches= or a changed
+option list drops the cache.
 
 A =:label= may carry text properties.  A handler that fontifies its buffer returns a
 propertized label, and Tired keeps the faces of it and drops every other property, so a

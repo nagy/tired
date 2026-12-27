@@ -1501,6 +1501,52 @@
     (should-not (tired-file-sections
                  (expand-file-name "a.pmtiles" root)))))
 
+;;; WebAssembly
+
+(ert-deftest tired-wasm-sections-name-the-sections ()
+  "A wasm file lists its sections with their sizes and counts."
+  (tired-test--with-fixture
+    (tired-test--wasm-write
+     "a.wasm"
+     (list :id 1 :count 2 :payload "xx")
+     (list :id 2 :count 3)
+     (list :id 0 :name "name" :payload (unibyte-string 1))
+     (list :id 10 :count 141 :payload "x"))
+    (let* ((path (expand-file-name "a.wasm" root))
+           (sections (tired-file-sections path)))
+      (should (eq (tired-file-handler path) #'tired-file-sections-wasm))
+      (should (equal '("type 2"
+                       "import 3"
+                       "custom:name"
+                       "code 141")
+                     (mapcar #'tired-section-label sections)))
+      (should (equal '(3 1 6 3)
+                     (mapcar #'tired-section-size sections)))
+      (should (equal (file-size-human-readable 3)
+                     (aref (tired--row (car sections) 0) 1)))
+      (should (equal '(0 0 0 0) (mapcar #'tired-section-level sections)))
+      (should (equal '(section section section section)
+                     (mapcar #'tired-section-kind sections)))
+      (should (equal '(1 2 3 4) (mapcar #'tired-section-line sections))))))
+
+(ert-deftest tired-wasm-magic-handler-selects-the-sections ()
+  "An extensionless wasm file expands through its magic prefix."
+  (tired-test--with-fixture
+    (tired-test--wasm-write
+     "module"
+     (list :id 1 :count 1))
+    (let ((path (expand-file-name "module" root)))
+      (should (eq (tired-file-handler path) #'tired-file-sections-wasm))
+      (should (equal '("type 1")
+                     (mapcar #'tired-section-label
+                             (tired-file-sections path)))))))
+
+(ert-deftest tired-wasm-sections-stay-out-of-a-foreign-file ()
+  "A foreign extensionless file has no sections."
+  (tired-test--with-fixture
+    (tired-test--write "plain" "hello")
+    (should-not (tired-file-sections (expand-file-name "plain" root)))))
+
 ;;; ELF
 
 (ert-deftest tired-elf-sections-name-the-sections ()

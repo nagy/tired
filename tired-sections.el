@@ -23,9 +23,9 @@
 
 ;; The section handlers that turn one file into `tired-section'
 ;; structs: Org, Emacs Lisp, Rust, Blood, Python, Go, Markdown, Cargo,
-;; SQLite, Parquet, PMTiles, ELF and tar.  The framework that calls a handler
-;; stays in `tired-core', so a new handler costs one rule in
-;; `tired-file-handlers'.
+;; SQLite, Parquet, PMTiles, ELF, WebAssembly and tar.  The framework that
+;; calls a handler stays in `tired-core', so a new handler costs one rule
+;; in `tired-file-handlers'.
 ;;
 ;; A handler receives the file name, runs in a temporary buffer, selects
 ;; its own major mode, calls `font-lock-ensure' and returns plists.  It
@@ -132,6 +132,13 @@
 ;;   because an ELF file has no lines.  The section size fills the Size
 ;;   column.  The magic handler map selects it by the `\177ELF' prefix,
 ;;   so an extensionless executable expands.
+;; - The WebAssembly handler names itself in `tired-section-path-handlers',
+;;   because a module can be large and the reader walks the section headers
+;;   alone.  The reader stays in `tired-wasm', so this file holds the labels
+;;   alone.  A custom section prints its own name with a `custom:' prefix,
+;;   and each row takes a synthetic ordinal because a module has no lines.
+;;   The payload size fills the Size column.  The filename rule and the
+;;   `\0asm' magic prefix select it.
 
 ;;; Code:
 
@@ -141,6 +148,7 @@
 (require 'tired-parquet)
 (require 'tired-pmtiles)
 (require 'tired-elf)
+(require 'tired-wasm)
 
 ;; This user option lives in `treesit', which loads at run time.  A plain
 ;; `defvar' marks the variable special, so a binding stays dynamic and
@@ -1255,6 +1263,42 @@
                     :kind 'section
                     :size (plist-get section :size))
               sections)))
+    (nreverse sections)))
+
+(defun tired--wasm-label (section)
+  "Return the label of the WebAssembly SECTION plist."
+  (declare (pure t) (side-effect-free t))
+  (let ((name (plist-get section :name))
+        (id (plist-get section :id))
+        (count (plist-get section :count))
+        tokens)
+    (push (tired--painted-token
+           (if (= id 0)
+               (format "custom:%s"
+                       (if (string-empty-p name)
+                           (format "[%d]" (plist-get section :index))
+                         name))
+             name)
+           'font-lock-variable-name-face)
+          tokens)
+    (when (integerp count)
+      (push (tired--painted-token (number-to-string count)
+                                  'font-lock-constant-face)
+            tokens))
+    (string-join (nreverse tokens) " ")))
+
+(defun tired-file-sections-wasm (path)
+  "Return the sections of the WebAssembly file at PATH as sections."
+  (declare (side-effect-free t))
+  (let ((line 0)
+        sections)
+    (dolist (section (tired-wasm-sections path))
+      (push (list :label (tired--wasm-label section)
+                  :line (setq line (1+ line))
+                  :level 0
+                  :kind 'section
+                  :size (plist-get section :size))
+            sections))
     (nreverse sections)))
 
 (defconst tired--tar-block 512

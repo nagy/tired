@@ -16,6 +16,7 @@ user view and `docs/adr/` the reasons.
 - `tired-parquet.el` — Parquet footer and Thrift reader.
 - `tired-pmtiles.el` — PMTiles header and metadata reader.
 - `tired-elf.el` — ELF section header and name table reader.
+- `tired-wasm.el` — WebAssembly section header and custom name reader.
 - `tired-sections.el` — file section handlers.
 - `tired-elements.el` — Elements column, dissector hook and count caches.
 - `tired-file-ops.el` — copy, move, rename, delete, undo/redo, mkdir, touch,
@@ -49,12 +50,12 @@ emacs --batch -L . -L test \
 
 ## Architecture
 
-Dependency order: `tired-queue`, `tired-parquet`, `tired-pmtiles` and `tired-elf`
-require no sibling; `tired-core` requires `tired-queue`; `tired-sections`,
+Dependency order: `tired-queue`, `tired-parquet`, `tired-pmtiles`, `tired-elf` and
+`tired-wasm` require no sibling; `tired-core` requires `tired-queue`; `tired-sections`,
 `tired-elements`, `tired-file-ops` and `tired-export` require `tired-core`,
-`tired-sections` also requires `tired-parquet`, `tired-pmtiles` and `tired-elf`,
-and `tired-elements` also requires `tired-parquet` and `tired-pmtiles`; `tired`
-requires those five; `tired-evil` and `tired-nixos` require `tired`.
+`tired-sections` also requires `tired-parquet`, `tired-pmtiles`, `tired-elf` and
+`tired-wasm`, and `tired-elements` also requires `tired-parquet` and `tired-pmtiles`;
+`tired` requires those five; `tired-evil` and `tired-nixos` require `tired`.
 Cross-library calls use `declare-function`, shared variables use valueless
 `defvar`, and `tired-queue` calls `tired--redraw` through a declaration.
 
@@ -75,9 +76,10 @@ tables, timers and the reprint for size walks and element counts.
 
 ### Readers and handlers
 
-`tired-parquet.el`, `tired-pmtiles.el` and `tired-elf.el` own file-format
-readers.  `tired-sections.el` owns file section handlers; `tired-elements.el`
-owns the Elements column, its dissector hook and global count caches.
+`tired-parquet.el`, `tired-pmtiles.el`, `tired-elf.el` and `tired-wasm.el` own
+file-format readers.  `tired-sections.el` owns file section handlers;
+`tired-elements.el` owns the Elements column, its dissector hook and global count
+caches.
 
 ### File operations and export
 
@@ -258,7 +260,8 @@ through optional nixos.el.
   and `tired-nixos-test` stubs `nixos-flake-package-paths`.
 - Parquet fixtures come from `tired-test--parquet-element` and
   `tired-test--parquet-footer`; PMTiles fixtures from
-  `tired-test--pmtiles-content`; ELF fixtures from `tired-test--elf-content`.
+  `tired-test--pmtiles-content`; ELF fixtures from `tired-test--elf-content`;
+  WebAssembly fixtures from `tired-test--wasm-content`.
   The Parquet footer builder writes empty row groups, and an early-stop test
   writes the list header alone.
 - `tired-autoload-cookies-stay-in-a-loading-entry-point` guards autoload cookie

@@ -400,6 +400,20 @@
       (should (= 0 calls))
       (should-not (tired--elements-value (tired-test--entry "a.pmtiles"))))))
 
+;;; WebAssembly
+
+(ert-deftest tired-elements-wasm-counts-the-sections ()
+  "A wasm file counts its section rows."
+  (tired-test--with-fixture
+    (tired-test--wasm-write
+     "module.wasm"
+     (list :id 1 :count 1)
+     (list :id 10 :count 1))
+    (tired root)
+    (tired-test--flush-elements)
+    (should (= 2 (tired--elements-value (tired-test--entry "module.wasm"))))
+    (should (equal "2" (tired-test--elements-cell "module.wasm")))))
+
 ;;; ELF
 
 (ert-deftest tired-elements-elf-counts-the-sections ()
