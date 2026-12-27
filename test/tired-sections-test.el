@@ -1501,6 +1501,70 @@
     (should-not (tired-file-sections
                  (expand-file-name "a.pmtiles" root)))))
 
+;;; ELF
+
+(ert-deftest tired-elf-sections-name-the-sections ()
+  "An extensionless ELF file expands through its magic prefix."
+  (tired-test--with-fixture
+    (tired-test--elf-write
+     "jpeg_info"
+     :sections (list (list :name ".text" :type 1 :flags 6 :size 4)
+                     (list :name ".rodata" :type 1 :flags 2 :size 3)))
+    (let* ((path (expand-file-name "jpeg_info" root))
+           (sections (tired-file-sections path)))
+      (should (eq (tired-file-handler path) #'tired-file-sections-elf))
+      (should (equal '(".text PROGBITS AX"
+                       ".rodata PROGBITS A"
+                       ".shstrtab STRTAB")
+                     (mapcar #'tired-section-label sections)))
+      (should (equal '(4 3 25) (mapcar #'tired-section-size sections)))
+      (should (equal (file-size-human-readable 4)
+                     (aref (tired--row (car sections) 0) 1)))
+      (should (equal '(0 0 0) (mapcar #'tired-section-level sections)))
+      (should (equal '(section section section)
+                     (mapcar #'tired-section-kind sections)))
+      (should (equal '(1 2 3) (mapcar #'tired-section-line sections))))))
+
+(ert-deftest tired-elf-magic-handler-cache-clears ()
+  "A cached miss clears when the file grows an ELF magic."
+  (tired-test--with-fixture
+    (tired-test--write "plain" "hello")
+    (let ((path (expand-file-name "plain" root)))
+      (should-not (tired-file-handler path))
+      (tired-test--elf-write
+       "plain"
+       :sections (list (list :name ".text" :type 1 :flags 6 :size 4)))
+      (should-not (tired-file-handler path))
+      (tired-clear-caches)
+      (should (eq (tired-file-handler path) #'tired-file-sections-elf)))))
+
+(ert-deftest tired-elf-sections-stay-out-of-a-foreign-file ()
+  "A foreign extensionless file has no sections."
+  (tired-test--with-fixture
+    (tired-test--write "plain" "hello")
+    (should-not (tired-file-sections (expand-file-name "plain" root)))))
+
+(ert-deftest tired-redraw-does-not-sniff-magic ()
+  "Printing a listing reads no unclaimed file for its magic bytes."
+  (tired-test--with-fixture
+    (tired-test--write "plain" "hello")
+    (let ((calls 0))
+      (cl-letf (((symbol-function 'tired--file-magic-bytes)
+                 (lambda (&rest _)
+                   (setq calls (1+ calls))
+                   nil)))
+        (tired root)
+        (should (zerop calls))))))
+
+(ert-deftest tired-file-handler-skips-a-named-pipe ()
+  "The magic lookup does not open a FIFO and block Emacs."
+  (skip-unless (executable-find "mkfifo"))
+  (tired-test--with-fixture
+    (let ((path (expand-file-name "pipe" root)))
+      (should (zerop (call-process "mkfifo" nil nil nil path)))
+      (should-not (tired-file-handler path))
+      (should-not (tired-file-sections path)))))
+
 (provide 'tired-sections-test)
 
 ;;; tired-sections-test.el ends here

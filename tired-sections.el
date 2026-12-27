@@ -23,7 +23,7 @@
 
 ;; The section handlers that turn one file into `tired-section'
 ;; structs: Org, Emacs Lisp, Rust, Blood, Python, Go, Markdown, Cargo,
-;; SQLite, Parquet, PMTiles and tar.  The framework that calls a handler
+;; SQLite, Parquet, PMTiles, ELF and tar.  The framework that calls a handler
 ;; stays in `tired-core', so a new handler costs one rule in
 ;; `tired-file-handlers'.
 ;;
@@ -124,6 +124,14 @@
 ;;   The reader stays in `tired-pmtiles', so this file holds the labels
 ;;   alone.  A vector layer has no line in the archive, so each row takes
 ;;   a synthetic ordinal.
+;; - The ELF handler names itself in `tired-section-path-handlers',
+;;   because a binary can be large and the reader touches the header,
+;;   section table and name table alone.  The reader stays in
+;;   `tired-elf', so this file holds the labels alone.  The null section
+;;   at index zero stays out, and each row takes a synthetic ordinal
+;;   because an ELF file has no lines.  The section size fills the Size
+;;   column.  The magic handler map selects it by the `\177ELF' prefix,
+;;   so an extensionless executable expands.
 
 ;;; Code:
 
@@ -132,6 +140,7 @@
 (require 'tired-core)
 (require 'tired-parquet)
 (require 'tired-pmtiles)
+(require 'tired-elf)
 
 ;; This user option lives in `treesit', which loads at run time.  A plain
 ;; `defvar' marks the variable special, so a binding stays dynamic and
@@ -1214,6 +1223,39 @@
                     :level 0
                     :kind 'table))
             (tired-pmtiles-vector-layers path))))
+
+(defun tired--elf-label (section)
+  "Return the label of the ELF SECTION plist."
+  (declare (pure t) (side-effect-free t))
+  (let ((name (plist-get section :name))
+        (type (plist-get section :type))
+        (flags (plist-get section :flags))
+        (index (plist-get section :index))
+        tokens)
+    (push (tired--painted-token
+           (if (string-empty-p name) (format "[%d]" index) name)
+           'font-lock-variable-name-face)
+          tokens)
+    (push (tired--painted-token type 'font-lock-type-face) tokens)
+    (when (and flags (not (string-empty-p flags)))
+      (push (tired--painted-token flags 'font-lock-keyword-face)
+            tokens))
+    (string-join (nreverse tokens) " ")))
+
+(defun tired-file-sections-elf (path)
+  "Return the sections of the ELF file at PATH as sections."
+  (declare (side-effect-free t))
+  (let ((line 0)
+        sections)
+    (dolist (section (tired-elf-sections path))
+      (unless (zerop (plist-get section :index))
+        (push (list :label (tired--elf-label section)
+                    :line (setq line (1+ line))
+                    :level 0
+                    :kind 'section
+                    :size (plist-get section :size))
+              sections)))
+    (nreverse sections)))
 
 (defconst tired--tar-block 512
   "Size of one tar header block and of one tar data block.")

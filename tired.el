@@ -114,8 +114,9 @@
 ;; forms, Rust, Python and Markdown files yield items through
 ;; tree-sitter, Cargo manifests yield the four dependency and feature
 ;; tables, SQLite databases yield tables and columns through the
-;; built-in `sqlite' support, Parquet files yield their schema, and
-;; PMTiles archives yield their vector layers.  TAB expands a file row,
+;; built-in `sqlite' support, Parquet files yield their schema, PMTiles
+;; archives yield their vector layers, and ELF files yield their section
+;; table.  TAB expands a file row,
 ;; and TAB on a section row folds that section.
 ;;
 ;; The Elements column counts the items that a row holds.  A redraw
@@ -294,6 +295,7 @@
   "Drop every cached directory size, file size, element count and section."
   (interactive)
   (tired--size-cache-clear)
+  (tired--magic-handler-clear)
   (tired--queue-drop-where #'tired--size-walk-job-p)
   (tired-elements-clear-cache)
   (when (fboundp 'tired-nixos-clear-cache)

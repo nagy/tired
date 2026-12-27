@@ -400,6 +400,20 @@
       (should (= 0 calls))
       (should-not (tired--elements-value (tired-test--entry "a.pmtiles"))))))
 
+;;; ELF
+
+(ert-deftest tired-elements-elf-counts-the-sections ()
+  "An extensionless ELF file counts its section rows."
+  (tired-test--with-fixture
+    (tired-test--elf-write
+     "binary"
+     :sections (list (list :name ".text" :type 1 :flags 6 :size 4)
+                     (list :name ".rodata" :type 1 :flags 2 :size 3)))
+    (tired root)
+    (tired-test--flush-elements)
+    (should (= 3 (tired--elements-value (tired-test--entry "binary"))))
+    (should (equal "3" (tired-test--elements-cell "binary")))))
+
 ;;; The chunk size
 
 (ert-deftest tired-elements-dissectors-survive-a-chunk-boundary ()

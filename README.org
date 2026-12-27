@@ -1166,7 +1166,7 @@ Press =TAB= on a file row to show the sections that a handler extracts from that
 with child sections folds on =TAB=.  A fold hides the rows that the section holds, and no
 row that sits outside it, so a method stays visible when a function above it folds.
 
-Thirteen handlers ship with the package:
+Fourteen handlers ship with the package:
 
 - Org (=.org=) :: Every heading, indented by its outline level, colored as =org-mode=
   colors the title.
@@ -1208,6 +1208,11 @@ Thirteen handlers ship with the package:
   small gzip stream uses Emacs' built-in decompressor and falls back to =gzip= when the
   built-in refuses it; a larger gzip stream runs =gzip= with an output cap and a timeout.
   Brotli and zstd stay out.
+- ELF (extension or magic) :: Every section except the null one, with its name, type and
+  flags, and its byte size in the Size column.  The reader reads the ELF header, section
+  header table and section name table alone, so a large executable or library never
+  enters memory.  Both 32-bit and 64-bit files and both byte orders work.  The magic
+  prefix selects an extensionless executable too.
 - Cargo (=Cargo.toml=) :: The =features=, =dependencies=, =dev-dependencies= and
   =build-dependencies= tables, with their entries one level deeper.  A key and a version
   carry the face of their source.
@@ -1219,11 +1224,14 @@ Thirteen handlers ship with the package:
   member to a temporary file and visits it.
 
 =RET= on a section row visits the file at the section line.  A section row leaves the
-size, the date and the mode empty.  The SQLite and Parquet handlers fill their section
+date and the mode empty, and fills the Size column only when its handler supplies a byte
+size: an ELF row shows its section size.  The SQLite and Parquet handlers fill their
+section
 rows' Elements cell with a row count, the row count of the table and the row count of the
-file, and a PMTiles file row counts its vector layers.  A SQLite section opens the table
-in =sqlite-mode= instead, because a database has no lines, and a Parquet or PMTiles
-section visits the binary file at a line that has no meaning.
+file, a PMTiles file row counts its vector layers, and an ELF file row counts its sections
+through the section fallback.  A SQLite section opens the table in =sqlite-mode=
+instead, because a database has no lines, and a Parquet, PMTiles or ELF section visits
+the binary file at a line that has no meaning.
 
 =RET= on an org heading also narrows the visited buffer to that subtree, so only the
 heading and its children show.  Use =C-x n w= to widen it again.  Set
@@ -1292,11 +1300,18 @@ The variable =tired-section-path-handlers= names the handlers that read the file
 name alone.  Every other handler runs in a buffer that the framework filled with the file
 contents, because the tree-sitter modes, Org and Emacs Lisp parse that buffer.  A handler
 that reads a range of the file itself belongs in the list, so a large file costs neither
-the copy nor the memory.  The Parquet and PMTiles handlers ship in it: Parquet reads the
-eight byte tail and the footer at the end of the file, and PMTiles reads the 127-byte
-header and the metadata range that the header names.  A 41 megabyte Parquet file costs a
-millisecond and no buffer, where the copy alone would cost a third of a second and 41
-megabytes.
+the copy nor the memory.  The Parquet, PMTiles and ELF handlers ship in it: Parquet reads
+the eight byte tail and the footer at the end of the file, PMTiles reads the 127-byte
+header and the metadata range that the header names, and ELF reads the header, section
+table and name table.  A 41 megabyte Parquet file costs a millisecond and no buffer,
+where the copy alone would cost a third of a second and 41 megabytes.
+
+The variable =tired-file-magic-handlers= maps a magic byte prefix to a handler for a file
+that no filename rule claims.  It ships with the ELF magic and the ELF handler, so an
+extensionless executable expands without a filename rule.  A redraw checks filename
+rules alone, so a listing opens no unclaimed file; the magic lookup runs on expansion,
+toggle and the Elements fallback, reads regular files alone and caches the first bytes
+per path.  A refresh, =tired-clear-caches= or a changed option list drops the cache.
 
 A =:label= may carry text properties.  A handler that fontifies its buffer returns a
 propertized label, and Tired keeps the faces of it and drops every other property, so a

@@ -15,6 +15,7 @@ user view and `docs/adr/` the reasons.
   watches, size caches, whole-tree fill, `tired-mode` and point accessors.
 - `tired-parquet.el` — Parquet footer and Thrift reader.
 - `tired-pmtiles.el` — PMTiles header and metadata reader.
+- `tired-elf.el` — ELF section header and name table reader.
 - `tired-sections.el` — file section handlers.
 - `tired-elements.el` — Elements column, dissector hook and count caches.
 - `tired-file-ops.el` — copy, move, rename, delete, undo/redo, mkdir, touch,
@@ -48,10 +49,11 @@ emacs --batch -L . -L test \
 
 ## Architecture
 
-Dependency order: `tired-queue`, `tired-parquet` and `tired-pmtiles` require no
-sibling; `tired-core` requires `tired-queue`; `tired-sections`, `tired-elements`,
-`tired-file-ops` and `tired-export` require `tired-core`, and `tired-sections`
-and `tired-elements` also require `tired-parquet` and `tired-pmtiles`; `tired`
+Dependency order: `tired-queue`, `tired-parquet`, `tired-pmtiles` and `tired-elf`
+require no sibling; `tired-core` requires `tired-queue`; `tired-sections`,
+`tired-elements`, `tired-file-ops` and `tired-export` require `tired-core`,
+`tired-sections` also requires `tired-parquet`, `tired-pmtiles` and `tired-elf`,
+and `tired-elements` also requires `tired-parquet` and `tired-pmtiles`; `tired`
 requires those five; `tired-evil` and `tired-nixos` require `tired`.
 Cross-library calls use `declare-function`, shared variables use valueless
 `defvar`, and `tired-queue` calls `tired--redraw` through a declaration.
@@ -73,9 +75,9 @@ tables, timers and the reprint for size walks and element counts.
 
 ### Readers and handlers
 
-`tired-parquet.el` and `tired-pmtiles.el` own file-format readers.
-`tired-sections.el` owns file section handlers; `tired-elements.el` owns the
-Elements column, its dissector hook and global count caches.
+`tired-parquet.el`, `tired-pmtiles.el` and `tired-elf.el` own file-format
+readers.  `tired-sections.el` owns file section handlers; `tired-elements.el`
+owns the Elements column, its dissector hook and global count caches.
 
 ### File operations and export
 
@@ -159,6 +161,14 @@ through optional nixos.el.
 - Handlers that read a byte range name themselves as symbols in
   `tired-section-path-handlers`; `tired--call-handler` gives every other handler
   the whole file and compares with `memq`, so other packages join by name.
+
+- `tired-file-handler` matches `tired-file-handlers` regexps first, then
+  `tired-file-magic-handlers` bytes.  The redraw and row help check filename
+  rules alone through `tired--filename-handler`; the magic lookup runs on
+  expansion, toggle and the Elements fallback, skips non-regular files and
+  caches by path key.  It fills that cache, so callers carry no
+  `side-effect-free` declaration; `tired--invalidate-listing`,
+  `tired-clear-caches` and a changed option list empty it.
 
 - A collapsed row answers the `filename` thing one chain component at a time,
   a slash names the component it closes, and `tired--name-region` keeps the
@@ -248,8 +258,9 @@ through optional nixos.el.
   and `tired-nixos-test` stubs `nixos-flake-package-paths`.
 - Parquet fixtures come from `tired-test--parquet-element` and
   `tired-test--parquet-footer`; PMTiles fixtures from
-  `tired-test--pmtiles-content`.  The Parquet footer builder writes empty row
-  groups, and an early-stop test writes the list header alone.
+  `tired-test--pmtiles-content`; ELF fixtures from `tired-test--elf-content`.
+  The Parquet footer builder writes empty row groups, and an early-stop test
+  writes the list header alone.
 - `tired-autoload-cookies-stay-in-a-loading-entry-point` guards autoload cookie
   placement.
 

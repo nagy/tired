@@ -284,7 +284,15 @@
 ;; - `tired-file-sections' picks a handler through `tired-file-handlers',
 ;;   runs it in a temporary buffer with VISIT set, so the buffer carries a
 ;;   file name and no modified flag, and turns the plists into
-;;   `tired-section' structs.  The result caches under a key of the
+;;   `tired-section' structs.  `tired-file-handler' tries the filename
+;;   regexps first, then the magic prefixes of
+;;   `tired-file-magic-handlers'.  The row help and redraw check filename
+;;   rules alone, so a listing opens no unclaimed file; the magic lookup
+;;   runs on expansion, toggle and the Elements fallback, skips
+;;   non-regular files, and caches per path key.  A cache clear,
+;;   `tired-refresh' or a changed option list empties it.  A function
+;;   that fills that cache carries no `side-effect-free' declaration.
+;;   The result caches under a key of the
 ;;   modification time, the handler and the options that handler reads,
 ;;   so a replaced handler or a new `tired-python-section-depth' reaches
 ;;   an unchanged file, and the handler compares by identity because
@@ -293,6 +301,8 @@
 ;;   empties the table of every Tired buffer.  A
 ;;   section row takes its count from the `count' slot and never through
 ;;   `tired-elements-functions', because a dissector reads the file again.
+;;   Its size comes from the `size' slot and shows in the Size column,
+;;   never through the size walk.
 ;; - A section that names a parent line takes its depth and its fold from
 ;;   that parent row, and a section without one falls back to `:level'.
 ;;   The line is the parent identity, because the fold set keys on the
@@ -657,12 +667,20 @@
     ("\\.tar\\.\\(?:gz\\|zst\\)\\'" . tired-file-sections-tar)
     ("\\.parquet\\'" . tired-file-sections-parquet)
     ("\\.pmtiles\\'" . tired-file-sections-pmtiles)
+    ("\\.wasm\\'" . tired-file-sections-wasm)
     ("\\.\\(?:db\\|sqlite\\|sqlite3\\)\\'" . tired-file-sections-sqlite))
   "Alist of regexp to a function that extracts sections from a file."
   :type '(alist :key-type regexp :value-type function))
 
+(defcustom tired-file-magic-handlers
+  '(("\177ELF" . tired-file-sections-elf)
+    ("\0asm" . tired-file-sections-wasm))
+  "Alist of magic prefix to a function that extracts sections from a file."
+  :type '(alist :key-type string :value-type function))
+
 (defcustom tired-section-path-handlers
-  '(tired-file-sections-parquet tired-file-sections-pmtiles)
+  '(tired-file-sections-parquet tired-file-sections-pmtiles
+    tired-file-sections-elf tired-file-sections-wasm)
   "Handlers that read the file from its name alone."
   :type '(repeat function))
 
@@ -721,7 +739,8 @@
   parent
   kind
   action
-  count)
+  count
+  size)
 
 (defvar-local tired--directory nil
   "Absolute name of the directory shown in the current buffer.")
@@ -1665,12 +1684,66 @@
 
 ;;; File sections
 
-(defun tired-file-handler (path)
+(defconst tired--magic-handler-missing (make-symbol "tired--magic-handler-missing")
+  "Sentinel for a path not yet in the magic handler cache.")
+
+(defvar tired--magic-handler-cache (make-hash-table :test #'equal)
+  "Table of path keys to the handler that their magic bytes select.")
+
+(defvar tired--magic-handler-rules :none
+  "Value of `tired-file-magic-handlers' in the magic handler cache.")
+
+(defun tired--magic-handler-clear ()
+  "Empty the magic handler cache."
+  (clrhash tired--magic-handler-cache)
+  (setq tired--magic-handler-rules :none))
+
+(defun tired--file-magic-bytes (path length)
+  "Return PATH's first LENGTH bytes as a unibyte string, or nil."
+  (declare (side-effect-free t))
+  (when (and (file-regular-p path) (> length 0))
+    (condition-case nil
+        (with-temp-buffer
+          (set-buffer-multibyte nil)
+          (insert-file-contents-literally path nil 0 length)
+          (buffer-string))
+      (error nil))))
+
+(defun tired--file-magic-handler (path)
+  "Return the handler that PATH's magic bytes select, or nil."
+  (unless (equal tired-file-magic-handlers tired--magic-handler-rules)
+    (clrhash tired--magic-handler-cache)
+    (setq tired--magic-handler-rules
+          (copy-tree tired-file-magic-handlers)))
+  (let* ((key (tired--path-key path))
+         (cached (gethash key tired--magic-handler-cache
+                          tired--magic-handler-missing)))
+    (if (not (eq cached tired--magic-handler-missing))
+        cached
+      (let ((length 0))
+        (dolist (rule tired-file-magic-handlers)
+          (setq length (max length (length (car rule)))))
+        (let* ((bytes (tired--file-magic-bytes path length))
+               (handler (and bytes
+                             (cdr (seq-find
+                                   (lambda (rule)
+                                     (string-prefix-p (car rule) bytes))
+                                   tired-file-magic-handlers)))))
+          (puthash key handler tired--magic-handler-cache)
+          handler)))))
+
+(defun tired--filename-handler (path)
   "Return the section handler that `tired-file-handlers' selects for PATH."
   (declare (side-effect-free t))
   (let ((name (expand-file-name path)))
     (cdr (seq-find (lambda (rule) (string-match-p (car rule) name))
                    tired-file-handlers))))
+
+(defun tired-file-handler (path)
+  "Return the section handler for PATH, from its name or its magic bytes."
+  (let ((name (expand-file-name path)))
+    (or (tired--filename-handler name)
+        (tired--file-magic-handler name))))
 
 (defun tired--call-handler (handler path)
   "Return the raw section plists that HANDLER extracts from PATH."
@@ -1699,7 +1772,8 @@
    :parent (plist-get item :parent)
    :kind (or (plist-get item :kind) 'section)
    :action (plist-get item :action)
-   :count (plist-get item :count)))
+   :count (plist-get item :count)
+   :size (plist-get item :size)))
 
 (defun tired--section-cache-key (handler time size)
   "Return the cache key for HANDLER, TIME and SIZE."
@@ -2262,7 +2336,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
    ((tired--directory-entry-p row)
     (concat "mouse-2: visit in another window, "
             "double-click: show or hide the children"))
-   ((tired-file-handler (tired-entry-path row))
+   ((tired--filename-handler (tired-entry-path row))
     "mouse-2: visit in another window, double-click: expand or collapse")
    (t "mouse-2: visit in another window")))
 
@@ -2777,16 +2851,18 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
     (when (or tired--size-deferred tired--elements-deferred)
       (tired--schedule-size-redraw 0))))
 
-(defun tired--size-cell (entry)
-  "Return the size column string for ENTRY."
+(defun tired--size-cell (row)
+  "Return the size column string for ROW."
   (declare (side-effect-free t))
-  (let ((size (tired--shown-size entry)))
-    (if size (file-size-human-readable size) "")))
+  (let ((size (if (tired-section-p row)
+                  (tired-section-size row)
+                (tired--shown-size row))))
+    (if (integerp size) (file-size-human-readable size) "")))
 
-(defun tired--size-column (entry)
-  "Return the size cell for ENTRY, painted with `tired-file-size'."
+(defun tired--size-column (row)
+  "Return the size cell for ROW, painted with `tired-file-size'."
   (declare (side-effect-free t))
-  (let ((text (tired--size-cell entry)))
+  (let ((text (tired--size-cell row)))
     (if (string-empty-p text)
         text
       (propertize text 'face 'tired-file-size
@@ -2900,7 +2976,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
    ((tired-section-p row)
     (vector (concat (make-string (* 2 depth) ?\s)
                     (tired--section-cell row))
-            ""
+            (tired--size-column row)
             (tired--elements-cell row)
             ""
             ""))
@@ -4098,6 +4174,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 (defun tired--invalidate-listing ()
   "Drop cached state that a fresh read of the listing invalidates."
   (setq tired--collapse-generation (1+ tired--collapse-generation))
+  (tired--magic-handler-clear)
   (tired--size-drop-stale tired--directory)
   (tired--size-cache-prune)
   ;; The refresh reads the disk, so a young total can hide a file that
@@ -4607,7 +4684,6 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 
 (defun tired--row-open-kind (row)
   "Return the open-state kind of ROW, or nil."
-  (declare (side-effect-free t))
   (cond
    ((tired-section-p row) 'section)
    ((tired--directory-entry-p row) 'directory)

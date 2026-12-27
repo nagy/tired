@@ -89,6 +89,8 @@
           (tired--elements-cache (make-hash-table :test #'equal))
           (tired--elements-cache-permanent (make-hash-table :test #'equal))
           (tired--elements-cache-rules nil)
+          (tired--magic-handler-cache (make-hash-table :test #'equal))
+          (tired--magic-handler-rules :none)
           (tired--elements-always t)
           (tired-elements-budget nil))
      (cl-letf (((symbol-function 'tired--queue-schedule) #'ignore)
@@ -499,6 +501,120 @@
     (while (/= length (+ (length body) (length (number-to-string length))))
       (setq length (+ (length body) (length (number-to-string length)))))
     (concat (number-to-string length) body)))
+
+;;; ELF
+
+(defun tired-test--elf-put (string offset value size endian)
+  "Write bytes into STRING at OFFSET from VALUE with SIZE and ENDIAN."
+  (dotimes (index size)
+    (aset string (+ offset (if (eq endian 'little) index (- size index 1)))
+          (logand (ash value (* -8 index)) #xff))))
+
+(defun tired-test--elf-content (&rest args)
+  "Return ELF bytes from ARGS.
+ARGS accepts :sections, a list of section plists that leaves out the
+null and name table sections; :class, 32 or 64; :endian, `little' or
+`big'; and :extended, non-nil for extended section numbering."
+  (let* ((class (or (plist-get args :class) 64))
+         (endian (or (plist-get args :endian) 'little))
+         (wide (= class 64))
+         (little (eq endian 'little))
+         (header-length (if wide 64 52))
+         (entry-length (if wide 64 40))
+         (user (plist-get args :sections))
+         (extended (plist-get args :extended))
+         (count (+ 2 (length user)))
+         (shstrndx (1- count))
+         (names (unibyte-string 0))
+         (name-indices (list 0)))
+    (dolist (section user)
+      (let ((name (or (plist-get section :name) "")))
+        (if (string-empty-p name)
+            (push 0 name-indices)
+          (push (length names) name-indices)
+          (setq names (concat names name (unibyte-string 0))))))
+    (push (length names) name-indices)
+    (setq names (concat names ".shstrtab" (unibyte-string 0))
+          name-indices (nreverse name-indices))
+    (let* ((shoff header-length)
+           (names-offset (+ shoff (* count entry-length)))
+           (sections
+            (append
+             (list (list :name "" :type 0 :flags 0
+                         :size (if extended count 0)
+                         :link (if extended shstrndx 0)))
+             user
+             (list (list :name ".shstrtab" :type 3 :flags 0
+                         :offset names-offset :size (length names)))))
+           (content (make-string (+ names-offset (length names)) ?\0))
+           (offset shoff)
+           (indices name-indices))
+      (dotimes (i 4)
+        (aset content i (aref "\177ELF" i)))
+      (aset content 4 (if wide 2 1))
+      (aset content 5 (if little 1 2))
+      (aset content 6 1)
+      (tired-test--elf-put content 16 2 2 endian)
+      (tired-test--elf-put content 18 62 2 endian)
+      (tired-test--elf-put content 20 1 4 endian)
+      (if wide
+          (progn
+            (tired-test--elf-put content #x28 shoff 8 endian)
+            (tired-test--elf-put content #x34 header-length 2 endian)
+            (tired-test--elf-put content #x3a entry-length 2 endian)
+            (tired-test--elf-put content #x3c (if extended 0 count) 2 endian)
+            (tired-test--elf-put content #x3e
+                                 (if extended #xffff shstrndx) 2 endian))
+        (tired-test--elf-put content #x20 shoff 4 endian)
+        (tired-test--elf-put content #x28 header-length 2 endian)
+        (tired-test--elf-put content #x2e entry-length 2 endian)
+        (tired-test--elf-put content #x30 (if extended 0 count) 2 endian)
+        (tired-test--elf-put content #x32
+                             (if extended #xffff shstrndx) 2 endian))
+      (dolist (section sections)
+        (let ((name-index (car indices))
+              (type (or (plist-get section :type) 0))
+              (flags (or (plist-get section :flags) 0))
+              (address (or (plist-get section :address) 0))
+              (section-offset (or (plist-get section :offset) 0))
+              (size (or (plist-get section :size) 0))
+              (link (or (plist-get section :link) 0))
+              (info (or (plist-get section :info) 0))
+              (align (or (plist-get section :align) 0))
+              (entsize (or (plist-get section :entsize) 0)))
+          (if wide
+              (progn
+                (tired-test--elf-put content offset name-index 4 endian)
+                (tired-test--elf-put content (+ offset 4) type 4 endian)
+                (tired-test--elf-put content (+ offset 8) flags 8 endian)
+                (tired-test--elf-put content (+ offset 16) address 8 endian)
+                (tired-test--elf-put content (+ offset 24) section-offset 8
+                                     endian)
+                (tired-test--elf-put content (+ offset 32) size 8 endian)
+                (tired-test--elf-put content (+ offset 40) link 4 endian)
+                (tired-test--elf-put content (+ offset 44) info 4 endian)
+                (tired-test--elf-put content (+ offset 48) align 8 endian)
+                (tired-test--elf-put content (+ offset 56) entsize 8 endian))
+            (tired-test--elf-put content offset name-index 4 endian)
+            (tired-test--elf-put content (+ offset 4) type 4 endian)
+            (tired-test--elf-put content (+ offset 8) flags 4 endian)
+            (tired-test--elf-put content (+ offset 12) address 4 endian)
+            (tired-test--elf-put content (+ offset 16) section-offset 4 endian)
+            (tired-test--elf-put content (+ offset 20) size 4 endian)
+            (tired-test--elf-put content (+ offset 24) link 4 endian)
+            (tired-test--elf-put content (+ offset 28) info 4 endian)
+            (tired-test--elf-put content (+ offset 32) align 4 endian)
+            (tired-test--elf-put content (+ offset 36) entsize 4 endian))
+          (setq indices (cdr indices)
+                offset (+ offset entry-length))))
+      (dotimes (i (length names))
+        (aset content (+ names-offset i) (aref names i)))
+      content)))
+
+(defmacro tired-test--elf-write (name &rest args)
+  "Write ELF NAME inside `root' from ARGS."
+  (declare (indent 1) (debug t))
+  `(tired-test--write-bytes ,name (tired-test--elf-content ,@args)))
 
 ;;; PMTiles
 
