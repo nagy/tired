@@ -3226,6 +3226,27 @@
     (let ((cell (aref (tired--row (tired-test--entry "sub") 0) 1)))
       (should (equal "" cell)))))
 
+(ert-deftest tired-date-cell-keeps-a-propertized-stamp ()
+  "A date cell preserves properties that `tired--format-time' returns."
+  (let ((stamp (concat (propertize "261223"
+                                   'face '(:foreground "#00a3a0"))
+                       (propertize "0621"
+                                   'face '(italic org-agenda-date)))))
+    (put-text-property 0 (length stamp) 'help-echo "2026-12-23 06:21" stamp)
+    (dolist (case '((nil "/tmp/bin")
+                    (t "/tmp/bin")
+                    (t "/nix/store/abc-hello/bin")))
+      (let ((tired-short-date (nth 0 case))
+            (entry (tired--entry-create
+                    :name "bin"
+                    :path (nth 1 case)
+                    :type 'file
+                    :mtime 1)))
+        (cl-letf (((symbol-function 'tired--format-time)
+                   (lambda (&rest _) stamp)))
+          (should (equal-including-properties
+                   (tired--date-cell entry) stamp)))))))
+
 (ert-deftest tired-date-cell-carries-the-date-face ()
   "The modification time column takes `tired-date'."
   (tired-test--with-fixture

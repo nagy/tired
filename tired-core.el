@@ -208,7 +208,9 @@
 ;;   Tired, so one advice reaches every stamp, and `tired--modified-places'
 ;;   measures through it.  Exports and trash names call it too, so advice
 ;;   that rewrites every result must keep their formats; a result whose
-;;   width varies with TIME breaks the column measure.
+;;   width varies with TIME breaks the column measure.  The Modified cell
+;;   keeps a stamp that already carries a face and propertizes only a
+;;   plain one.
 ;; - `tabulated-list-print-col' pads a right-aligned cell with a
 ;;   `display' property of `(space :align-to COLUMN)', so a text
 ;;   terminal stretches that run to an absolute column.  The raw space
@@ -2967,17 +2969,23 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
   (let ((mtime (tired-entry-mtime entry)))
     (cond
      ((null mtime) "")
-     ((tired--date-expected-p entry)
-      (apply #'propertize (tired--date-text mtime)
-             (tired--face-properties 'dired-ignored)))
      (t
-      (let ((cell (apply #'propertize (tired--date-text mtime)
-                         (tired--face-properties 'tired-date))))
-        (when tired-short-date
-          (add-text-properties
-           0 6 (tired--face-properties '(tired-date tired-date-day))
-           cell))
-        cell)))))
+      (let ((cell (tired--date-text mtime)))
+        (cond
+         ((or (text-property-not-all 0 (length cell) 'face nil cell)
+              (text-property-not-all 0 (length cell) 'font-lock-face nil cell))
+          cell)
+         ((tired--date-expected-p entry)
+          (apply #'propertize cell
+                 (tired--face-properties 'dired-ignored)))
+         (t
+          (let ((cell (apply #'propertize cell
+                             (tired--face-properties 'tired-date))))
+            (when tired-short-date
+              (add-text-properties
+               0 6 (tired--face-properties '(tired-date tired-date-day))
+               cell))
+            cell))))))))
 
 (defun tired--row (row depth)
   "Return the tabulated list row for ROW at DEPTH."

@@ -30,8 +30,10 @@ contract.
 ## Consequences
 
 A user changes all Tired stamps by advising `tired--format-time` or
-sets `tired-date-format` for the displayed form.  The listing and the
-width calculation follow a constant shorter or longer result.  An
+sets `tired-date-format` for the displayed form.  A stamp that already
+carries a face keeps its properties in the Modified cell, which paints
+only a plain stamp.  The listing and the width calculation follow a
+constant shorter or longer result.  An
 advice that changes the ten-digit short stamp breaks its
 `tired-date-day` face offsets, and machine exports stay valid only when
 advice leaves their formats alone.
