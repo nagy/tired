@@ -204,6 +204,11 @@
 ;;   reads the path and the time, so a date that a build chose reads
 ;;   like the Mode bits that a type expects, and the sort still reads
 ;;   `tired-entry-mtime' alone.
+;; - `tired--format-time' is the one call of `format-time-string' in
+;;   Tired, so one advice reaches every stamp, and `tired--modified-places'
+;;   measures through it.  Exports and trash names call it too, so advice
+;;   that rewrites every result must keep their formats; a result whose
+;;   width varies with TIME breaks the column measure.
 ;; - `tabulated-list-print-col' pads a right-aligned cell with a
 ;;   `display' property of `(space :align-to COLUMN)', so a text
 ;;   terminal stretches that run to an absolute column.  The raw space
@@ -2929,6 +2934,11 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 (defconst tired--short-date-format "%y%m%d%H%M"
   "Format string of the ten digits that `tired-short-date' prints.")
 
+(defun tired--format-time (format time &optional zone)
+  "Return FORMAT applied to TIME, passing ZONE to `format-time-string'."
+  (declare (side-effect-free t))
+  (format-time-string format time zone))
+
 (defun tired--date-expected-p (entry)
   "Return non-nil when the Modified cell of ENTRY holds no date."
   (declare (side-effect-free t))
@@ -2949,7 +2959,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 (defun tired--date-text (mtime)
   "Return the Modified cell text that MTIME prints, without a face."
   (declare (side-effect-free t))
-  (format-time-string (tired--modified-format) mtime))
+  (tired--format-time (tired--modified-format) mtime))
 
 (defun tired--date-cell (entry)
   "Return the Modified column string for ENTRY."
@@ -3025,7 +3035,7 @@ conses; nil ROW prints a blank line and rows stand outside the tree.")
 (defun tired--modified-places ()
   "Return the places the Modified column takes."
   (declare (side-effect-free t))
-  (string-width (format-time-string (tired--modified-format) 0)))
+  (string-width (tired--format-time (tired--modified-format) 0)))
 
 (defun tired--fixed-column-width ()
   "Return the width of the columns that keep their size."

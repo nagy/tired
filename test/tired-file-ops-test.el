@@ -1035,6 +1035,22 @@
   (let ((tired-trash-directory "/tmp/my-trash/"))
     (should (equal (tired--trash-root) "/tmp/my-trash/"))))
 
+(ert-deftest tired-trash-name-stamps-through-the-date-printer ()
+  "The trash filename stamp formats through `tired--format-time'."
+  (tired-test--with-fixture
+    (tired-test--with-trash
+      (let (calls)
+        (cl-letf (((symbol-function 'tired--format-time)
+                   (lambda (format time &optional zone)
+                     (push (list format time zone) calls)
+                     "20000102T030405")))
+          (let ((name (tired--trash-name
+                       (expand-file-name "alpha.txt" root))))
+            (should (string-match-p
+                     "alpha\\.txt\\.20000102T030405-1\\'" name))
+            (should (equal calls
+                           '(("%Y%m%dT%H%M%S" nil nil))))))))))
+
 (ert-deftest tired-file-ops-options-are-user-options ()
   "Every knob of the file commands reaches Custom and keeps its type."
   (dolist (case '((tired-trash-directory . choice)

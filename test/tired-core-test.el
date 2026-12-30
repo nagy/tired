@@ -3342,6 +3342,36 @@
       (should (= 19 (nth 1 (aref (tired--format 20) 3))))
       (should (= 52 (tired--fixed-column-width))))))
 
+(ert-deftest tired-format-time-passes-zone-to-format-time-string ()
+  "The single printer forwards format, time and zone."
+  (dolist (case '(("%Y-%m-%d %H:%M" 1 nil)
+                  ("%Y-%m-%dT%H:%M:%S.%NZ" 1 t)))
+    (ert-info ((format "%S" case))
+      (should (equal (tired--format-time (nth 0 case)
+                                         (nth 1 case)
+                                         (nth 2 case))
+                     (format-time-string (nth 0 case)
+                                         (nth 1 case)
+                                         (nth 2 case)))))))
+
+(ert-deftest tired-shorter-date-stamp-narrows-the-modified-column ()
+  "A constant shorter printer result sets the Modified width."
+  (let ((tired-short-date nil))
+    (cl-letf (((symbol-function 'tired--format-time)
+               (lambda (format time &optional zone)
+                 (if (equal format tired-date-format)
+                     "date"
+                   (format-time-string format time zone)))))
+      (let* ((entry (tired--entry-create
+                     :name "bin"
+                     :path "/tmp/bin"
+                     :type 'file
+                     :mtime 1))
+             (cell (tired--date-cell entry)))
+        (should (string= cell "date"))
+        (should (= 4 (tired--modified-places)))
+        (should (= 4 (nth 1 (aref (tired--format 20) 3))))))))
+
 (ert-deftest tired-name-face-survives-font-lock ()
   "Font-lock refontification does not strip the directory face."
   (tired-test--with-fixture

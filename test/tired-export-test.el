@@ -25,6 +25,8 @@
 
 (require 'ert)
 
+(require 'cl-lib)
+
 (require 'json)
 
 (require 'seq)
@@ -58,6 +60,24 @@
   (should (equal (tired--export-csv-field "plain") "plain"))
   (should (equal (tired--export-csv-field "a,b") "\"a,b\""))
   (should (equal (tired--export-csv-field "a\"b") "\"a\"\"b\"")))
+
+(ert-deftest tired-export-stamps-route-through-the-date-printer ()
+  "CSV, JSON and text export timestamps pass through the date printer."
+  (tired-test--with-fixture
+    (tired root)
+    (let* ((entry (tired-test--entry "alpha.txt"))
+           (mtime (tired-entry-mtime entry))
+           calls)
+      (cl-letf (((symbol-function 'tired--format-time)
+                 (lambda (format time &optional zone)
+                   (push (list format time zone) calls)
+                   "STAMP")))
+        (should (equal (tired--export-rfc3339 5) "STAMP"))
+        (should (equal (tired--export-rfc3339 5 t) "STAMP"))
+        (should (string-match-p "STAMP" (tired--export-text (list entry))))
+        (should (member (list "%Y-%m-%dT%H:%M:%S%:z" 5 nil) calls))
+        (should (member (list "%Y-%m-%dT%H:%M:%S.%NZ" 5 t) calls))
+        (should (member (list tired-date-format mtime nil) calls))))))
 
 (ert-deftest tired-export-text-prints-relative-paths ()
   "The text export replaces indentation with the relative path."

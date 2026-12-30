@@ -46,9 +46,10 @@
 ;;   `display-warning' beside it.  `tired--report-operation' builds it
 ;;   for copy, move, delete and commit.
 ;; - Removal goes through `tired--trash-move', never through
-;;   `delete-file', so undo restores the path.  The trash usually sits
-;;   on another file system, so a move is a copy and a delete, and a
-;;   reboot loses it.  Never empty the trash inside an undo function.
+;;   `delete-file', so undo restores the path.  Its stamp formats through
+;;   `tired--format-time'.  The trash usually sits on another file
+;;   system, so a move is a copy and a delete, and a reboot loses it.
+;;   Never empty the trash inside an undo function.
 ;; - An action holds two steps that share one lexical state, and every
 ;;   path parks under one trash name for the whole session through
 ;;   `tired--parking-slot', so one undo and redo cycle leaves no dead
@@ -194,7 +195,7 @@
   "Return an unused name for PATH inside the trash directory."
   (let* ((name (file-name-nondirectory (directory-file-name path)))
          (base (tired--path-in-directory (tired--trash-root) name))
-         (stamp (format-time-string "%Y%m%dT%H%M%S"))
+         (stamp (tired--format-time "%Y%m%dT%H%M%S" nil))
          candidate)
     (while (progn
              (setq tired--trash-counter (1+ tired--trash-counter))

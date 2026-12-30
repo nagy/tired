@@ -42,6 +42,9 @@
 ;;   directory size of -1 stay as rclone prints them.  The CSV export
 ;;   reports 0 for a directory, because that total needs a walk.  Test a
 ;;   new field against an rclone listing before you add it.
+;; - Every timestamp formats through `tired--format-time', so one advice
+;;   reaches all three exports.  Keep RFC 3339 fixed, because CSV readers
+;;   and `rclone' parse it.
 
 ;;; Code:
 
@@ -71,8 +74,8 @@
   "Return TIME as an RFC 3339 stamp, with NANOSECONDS when requested."
   (declare (side-effect-free t))
   (if nanoseconds
-      (format-time-string "%Y-%m-%dT%H:%M:%S.%NZ" (or time 0) t)
-    (format-time-string "%Y-%m-%dT%H:%M:%S%:z" (or time 0))))
+      (tired--format-time "%Y-%m-%dT%H:%M:%S.%NZ" (or time 0) t)
+    (tired--format-time "%Y-%m-%dT%H:%M:%S%:z" (or time 0))))
 
 (defun tired--export-text (entries)
   "Return ENTRIES as aligned text with a relative path on every line."
@@ -80,7 +83,7 @@
   (let* ((rows (mapcar (lambda (entry)
                          (list (tired--export-relative-path entry)
                                (tired--size-cell entry)
-                               (format-time-string
+                               (tired--format-time
                                 tired-date-format
                                 (or (tired-entry-mtime entry) 0))
                                (or (tired-entry-mode entry) "")))
