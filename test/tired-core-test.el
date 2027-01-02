@@ -5792,6 +5792,11 @@
         (should (= 1 (length (tired-file-sections path t)))))
       (should (equal '(6 0) seen)))))
 
+(ert-deftest tired-sqlite-handler-reads-its-path-alone ()
+  "The SQLite handler joins `tired-section-path-handlers'."
+  (should (memq 'tired-file-sections-sqlite
+                tired-section-path-handlers)))
+
 (ert-deftest tired-section-cache-notices-a-new-size ()
   "A file that keeps its time but grows parses again."
   (tired-test--with-fixture

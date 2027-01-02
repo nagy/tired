@@ -770,6 +770,64 @@
       (tired-test--goto-section "name TEXT")
       (should (equal "" (tired--elements-cell (tired--row-at-point)))))))
 
+(ert-deftest tired-sqlite-tables-fill-their-size ()
+  "A table section carries its bytes, indexes included; a view stays blank."
+  (skip-unless (and (fboundp 'sqlite-available-p) (sqlite-available-p)))
+  (tired-test--with-fixture
+    (let ((path (expand-file-name "data.sqlite" root)))
+      (let ((db (sqlite-open path nil)))
+        (sqlite-execute db "CREATE TABLE plain (v TEXT)")
+        (sqlite-execute db "CREATE TABLE indexed (v TEXT)")
+        (sqlite-execute db "CREATE INDEX indexed_v ON indexed (v)")
+        (sqlite-execute db "CREATE TABLE empty (v TEXT)")
+        (sqlite-execute db "CREATE VIEW seen AS SELECT * FROM plain")
+        (dotimes (i 200)
+          (sqlite-execute db "INSERT INTO plain VALUES (?)"
+                          (list (format "row-%d" i)))
+          (sqlite-execute db "INSERT INTO indexed VALUES (?)"
+                          (list (format "row-%d" i))))
+        (sqlite-close db))
+      (let* ((sections (tired-file-sections path))
+             (find-table
+              (lambda (name)
+                (seq-find (lambda (section)
+                            (and (eq (tired-section-kind section) 'table)
+                                 (equal (tired-section-label section) name)))
+                          sections))))
+        (let ((plain (funcall find-table "plain"))
+              (indexed (funcall find-table "indexed"))
+              (empty (funcall find-table "empty"))
+              (view (funcall find-table "seen")))
+          (should (integerp (tired-section-size plain)))
+          (should (> (tired-section-size plain) 0))
+          (should (> (tired-section-size indexed)
+                     (tired-section-size plain)))
+          (should (> (tired-section-size empty) 0))
+          (should-not (tired-section-size view))
+          (should (equal (file-size-human-readable
+                          (tired-section-size indexed))
+                         (tired--size-cell indexed)))
+          (should (equal "" (tired--size-cell view))))))))
+
+(ert-deftest tired-sqlite-handler-lists-tables-without-dbstat ()
+  "A SQLite build without `dbstat' still lists tables with empty sizes."
+  (skip-unless (and (fboundp 'sqlite-available-p) (sqlite-available-p)))
+  (tired-test--with-fixture
+    (let ((path (expand-file-name "data.sqlite" root)))
+      (let ((db (sqlite-open path nil)))
+        (sqlite-execute db "CREATE TABLE users (id INTEGER)")
+        (sqlite-close db))
+      (let ((original (symbol-function 'sqlite-select)))
+        (cl-letf (((symbol-function 'sqlite-select)
+                   (lambda (db query &rest args)
+                     (if (string-match-p "dbstat" query)
+                         (error "No such table: dbstat")
+                       (apply original db query args)))))
+          (let ((sections (tired-file-sections path)))
+            (should (equal (mapcar #'tired-section-label sections)
+                           '("users" "id INTEGER")))
+            (should-not (tired-section-size (car sections)))))))))
+
 (ert-deftest tired-sections-of-a-sqlite-table-with-quotes ()
   "A table name with quotes still lists every table and column."
   (skip-unless (and (fboundp 'sqlite-available-p) (sqlite-available-p)))

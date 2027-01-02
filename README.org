@@ -1197,8 +1197,10 @@ Fifteen handlers ship with the package:
 - Markdown :: ATX and setext headings, indented by their level.  A heading inside a fenced
   code block stays out.  A title carries the face of its level.
 - SQLite :: Every table and view, then its columns one level deeper.  A table row shows
-  its row count in the Elements column, and a column row paints its name, its type and its
-  constraints.
+  its row count in the Elements column and its on-disk byte size in the Size column,
+  indexes included.  A view has no pages, so its Size cell stays empty, and an Emacs
+  SQLite build without =dbstat= still lists every table with an empty Size cell.  A column
+  row paints its name, its type and its constraints.
 - Parquet (=.parquet=) :: A row of counts, then the schema tree.  A field row paints its
   name, its physical type, its logical type and its repetition.  A struct or a list nests
   its fields one level deeper, and the group that the format inserts for a list or a map
@@ -1232,7 +1234,8 @@ Fifteen handlers ship with the package:
 
 =RET= on a section row visits the file at the section line.  A section row leaves the
 date and the mode empty, and fills the Size column only when its handler supplies a byte
-size: an ELF row shows its section size and a WebAssembly row its payload size.  The
+size: an ELF row shows its section size, a WebAssembly row its payload size, and a SQLite
+table row its btree and index pages.  The
 SQLite and Parquet handlers fill their section
 rows' Elements cell with a row count, the row count of the table and the row count of the
 file, a PMTiles file row counts its vector layers, and an ELF or WebAssembly file row
@@ -1307,10 +1310,11 @@ The variable =tired-section-path-handlers= names the handlers that read the file
 name alone.  Every other handler runs in a buffer that the framework filled with the file
 contents, because the tree-sitter modes, Org and Emacs Lisp parse that buffer.  A handler
 that reads a range of the file itself belongs in the list, so a large file costs neither
-the copy nor the memory.  The Parquet, PMTiles, ELF and WebAssembly handlers ship in it:
+the copy nor the memory.  The Parquet, PMTiles, ELF, WebAssembly and SQLite handlers ship in it:
 Parquet reads the eight byte tail and the footer at the end of the file, PMTiles reads
 the 127-byte header and the metadata range that the header names, ELF reads the header,
-section table and name table, and WebAssembly reads the section headers.  A 41 megabyte
+section table and name table, WebAssembly reads the section headers, and SQLite opens
+the database through the built-in module.  A 41 megabyte
 Parquet file costs a millisecond and no buffer, where the copy alone would cost a third
 of a second and 41 megabytes.
 

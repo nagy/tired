@@ -139,6 +139,14 @@
 ;;   and each row takes a synthetic ordinal because a module has no lines.
 ;;   The payload size fills the Size column.  The filename rule and the
 ;;   `\0asm' magic prefix select it.
+;; - The SQLite handler names itself in `tired-section-path-handlers',
+;;   because SQLite reads the database pages itself and a whole-file copy
+;;   would cost one buffer per byte of the database.  The table size reads
+;;   `dbstat' in one statement, with index pages mapped to their table
+;;   through `sqlite_master', because `dbstat' names each index alone.
+;;   Tables include their indexes; a view has no pages and keeps an empty
+;;   Size cell.  A build without `dbstat' leaves every size empty rather
+;;   than failing the section list.
 
 ;;; Code:
 
@@ -1068,6 +1076,22 @@
                             (tired--sqlite-quote table)))))
     (error nil)))
 
+(defun tired--sqlite-table-sizes (db)
+  "Return a table mapping each table in DB to its byte size, or nil."
+  (declare (side-effect-free t))
+  (condition-case nil
+      (let ((sizes (make-hash-table :test #'equal)))
+        (dolist (row (sqlite-select
+                      db
+                      (concat "SELECT coalesce(m.tbl_name, d.name), "
+                              "sum(d.pgsize) FROM dbstat d "
+                              "LEFT JOIN sqlite_master m "
+                              "ON m.type = 'index' AND m.name = d.name "
+                              "GROUP BY 1")))
+          (puthash (car row) (nth 1 row) sizes))
+        sizes)
+    (error nil)))
+
 (defun tired--sqlite-open-table (section table &optional _other-window)
   "Open the database that SECTION belongs to at TABLE."
   (require 'sqlite-mode)
@@ -1080,9 +1104,10 @@
   "Return the tables and columns of the SQLite database at PATH."
   (when (and (fboundp 'sqlite-available-p) (sqlite-available-p))
     (condition-case nil
-        (let ((db (sqlite-open path t))
-              (line 0)
-              sections)
+        (let* ((db (sqlite-open path t))
+               (sizes (tired--sqlite-table-sizes db))
+               (line 0)
+               sections)
           (unwind-protect
               (dolist (row (sqlite-select
                             db
@@ -1096,6 +1121,7 @@
                               :level 0
                               :kind 'table
                               :count (tired--sqlite-table-count db table)
+                              :size (and sizes (gethash table sizes))
                               :action (cons #'tired--sqlite-open-table
                                             (list table)))
                         sections)

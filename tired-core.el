@@ -687,7 +687,8 @@
 
 (defcustom tired-section-path-handlers
   '(tired-file-sections-parquet tired-file-sections-pmtiles
-    tired-file-sections-elf tired-file-sections-wasm)
+    tired-file-sections-elf tired-file-sections-wasm
+    tired-file-sections-sqlite)
   "Handlers that read the file from its name alone."
   :type '(repeat function))
 
